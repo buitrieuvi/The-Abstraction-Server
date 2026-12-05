@@ -54,6 +54,21 @@ public class UserController(IMediator mediator) : ControllerBase
         return result > 0 ? NoContent() : NotFound();
     }
 
+    [HttpGet("{id}/profile")]
+    [ProducesResponseType(typeof(UserProfileResponseDTO), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetUserProfile(string id)
+    {
+        return Ok(await mediator.Send(new GetUserProfileQuery(id)));
+    }
+
+    [HttpPut("{id}/profile")]
+    [ProducesResponseType(typeof(UserProfileResponseDTO), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateUserProfile(string id, [FromBody] UpsertUserProfileCommand command)
+    {
+        command.UserId = id;
+        return Ok(await mediator.Send(command));
+    }
+
     [HttpPut("{id}/roles")]
     public async Task<IActionResult> UpdateUserRoles(string id, [FromBody] UpdateUserRolesCommand command)
     {

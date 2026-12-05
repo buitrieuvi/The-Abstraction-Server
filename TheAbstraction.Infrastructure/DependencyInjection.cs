@@ -47,6 +47,7 @@ namespace TheAbstraction.Infrastructure
             });
 
             services.AddScoped<IIdentityService, IdentityService>();
+            services.AddScoped<TheAbstraction.Application.Common.Interfaces.User.IUserProfileService, UserProfileService>();
 
             services.AddScoped(typeof(IQueryRepository<>), typeof(QueryRepository<>));
             services.AddScoped(typeof(ICommandRepository<>), typeof(CommandRepository<>));
