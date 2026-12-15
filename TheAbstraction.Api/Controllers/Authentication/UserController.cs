@@ -77,3 +77,13 @@ public class UserController(IMediator mediator) : ControllerBase
         return result > 0 ? NoContent() : NotFound();
     }
 }
+
+
+//{
+//  "fullName": "bui trieu vi",
+//  "userName": "buitrieuvi",
+//  "email": "buitrieuvi@gmail.com",
+//  "password": "000210@Vi",
+//  "confirmationPassword": "000210@Vi",
+//  "roles": ["admin"]
+//}
