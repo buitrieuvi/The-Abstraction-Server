@@ -4,9 +4,9 @@ namespace TheAbstraction.Application.Common.Interfaces;
 
 public interface IProductService
 {
-    Task<ProductResponseDTO> CreateAsync(ProductWriteRequest request, CancellationToken cancellationToken);
-    Task<ProductResponseDTO> UpdateAsync(string id, ProductWriteRequest request, CancellationToken cancellationToken);
-    Task<bool> DeleteAsync(string id, CancellationToken cancellationToken);
+    Task<ProductResponseDTO> CreateAsync(string sellerId, ProductWriteRequest request, CancellationToken cancellationToken);
+    Task<ProductResponseDTO> UpdateAsync(string sellerId, string id, ProductWriteRequest request, CancellationToken cancellationToken);
+    Task<bool> DeleteAsync(string sellerId, string id, CancellationToken cancellationToken);
     Task<ProductResponseDTO> GetAsync(string id, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductResponseDTO>> GetAllAsync(CancellationToken cancellationToken);
 }

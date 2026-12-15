@@ -10,31 +10,34 @@ namespace TheAbstraction.Infrastructure.Services;
 
 public class ProductService(ApplicationDbContext context) : IProductService
 {
-    public async Task<ProductResponseDTO> CreateAsync(ProductWriteRequest request, CancellationToken cancellationToken)
+    public async Task<ProductResponseDTO> CreateAsync(string sellerId, ProductWriteRequest request, CancellationToken cancellationToken)
     {
         Validate(request);
         var product = new Product();
+        product.SellerId = sellerId;
         Apply(product, request);
         context.Products.Add(product);
         await context.SaveChangesAsync(cancellationToken);
         return ToResponse(product);
     }
 
-    public async Task<ProductResponseDTO> UpdateAsync(string id, ProductWriteRequest request, CancellationToken cancellationToken)
+    public async Task<ProductResponseDTO> UpdateAsync(string sellerId, string id, ProductWriteRequest request, CancellationToken cancellationToken)
     {
         Validate(request);
         var product = await context.Products.FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy sản phẩm");
+        EnsureOwner(product, sellerId);
         Apply(product, request);
         product.ModifiedDate = DateTime.UtcNow;
         await context.SaveChangesAsync(cancellationToken);
         return ToResponse(product);
     }
 
-    public async Task<bool> DeleteAsync(string id, CancellationToken cancellationToken)
+    public async Task<bool> DeleteAsync(string sellerId, string id, CancellationToken cancellationToken)
     {
         var product = await context.Products.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
         if (product is null) return false;
+        EnsureOwner(product, sellerId);
         context.Products.Remove(product);
         await context.SaveChangesAsync(cancellationToken);
         return true;
@@ -58,6 +61,12 @@ public class ProductService(ApplicationDbContext context) : IProductService
         if (request.Attributes.Keys.Any(string.IsNullOrWhiteSpace)) throw new BadRequestException("Tên thuộc tính động không được để trống");
     }
 
+    private static void EnsureOwner(Product product, string sellerId)
+    {
+        if (!string.Equals(product.SellerId, sellerId, StringComparison.Ordinal))
+            throw new ForbiddenAccessException("Bạn chỉ có thể sửa hoặc xóa sản phẩm do mình đăng bán");
+    }
+
     private static void Apply(Product product, ProductWriteRequest request)
     {
         product.Name = request.Name.Trim();
@@ -75,7 +84,7 @@ public class ProductService(ApplicationDbContext context) : IProductService
         catch (JsonException) { attributes = []; }
         return new ProductResponseDTO
         {
-            Id = product.Id, Name = product.Name, Description = product.Description, Category = product.Category,
+            Id = product.Id, Name = product.Name, Description = product.Description, Category = product.Category, SellerId = product.SellerId,
             Price = product.Price, Stock = product.Stock, Attributes = attributes,
             CreatedDate = product.CreatedDate, ModifiedDate = product.ModifiedDate
         };
