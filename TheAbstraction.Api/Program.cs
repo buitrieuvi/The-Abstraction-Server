@@ -201,12 +201,28 @@ using (var scope = app.Services.CreateScope())
             Name TEXT NOT NULL,
             Description TEXT NOT NULL,
             Category TEXT NOT NULL,
+            SellerId TEXT NULL,
             Price TEXT NOT NULL,
             Stock INTEGER NOT NULL,
             DynamicAttributes TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS IX_Products_Category ON Products (Category);
         """);
+    // Add the owner column to databases created before seller ownership was introduced.
+    try
+    {
+        await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN SellerId TEXT NULL;");
+    }
+    catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1)
+    {
+        // The column already exists.
+    }
+
+    const string sampleSellerId = "8eae1a5b-2b9b-46b1-a915-14c675ccf5f2";
+    // Assign the supplied seller to existing sample products that were seeded before ownership was added.
+    await dbContext.Database.ExecuteSqlRawAsync(
+        "UPDATE Products SET SellerId = {0} WHERE SellerId IS NULL OR SellerId = ''",
+        sampleSellerId);
 
     if (!await dbContext.Products.AnyAsync())
     {
@@ -215,6 +231,7 @@ using (var scope = app.Services.CreateScope())
         var colors = new[] { "Đen", "Trắng", "Xanh", "Đỏ", "Bạc" };
         var products = Enumerable.Range(0, 100).Select(i => new Product
         {
+            SellerId = sampleSellerId,
             Name = $"{names[i % names.Length]} {(i / names.Length) + 1:00}",
             Description = $"Sản phẩm chất lượng thuộc danh mục {categories[i % categories.Length]}.",
             Category = categories[i % categories.Length],
