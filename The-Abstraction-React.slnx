@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="The-Abstraction-React/the-abstraction-react.esproj">
+    <Build />
+    <Deploy />
+  </Project>
+</Solution>
