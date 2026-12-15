@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button'
 const API = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/$/, '')
 type User = { userId: string; name: string; token: string }
 type Product = { id: string; name: string; description: string; category: string; price: number; stock: number; sellerId?: string; attributes?: Record<string, unknown> }
-type Profile = { fullName?: string; userName?: string; email?: string; bio?: string; headline?: string; location?: string; avatarUrl?: string; coverImageUrl?: string; websiteUrl?: string; pronouns?: string; interests?: string[]; skills?: string[]; socialLinks?: Record<string, string> }
 type Notice = { kind: 'success' | 'error'; text: string } | null
 const PRODUCTS_PER_PAGE = 8
 
@@ -46,7 +45,6 @@ function App() {
   const [products, setProducts] = useState<Product[]>([])
   const [profile, setProfile] = useState<Profile>({})
   const [notice, setNotice] = useState<Notice>(null)
-  const [modal, setModal] = useState<'auth' | 'sell' | 'edit-product' | 'profile' | 'detail' | null>(null)
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login')
   const [activeNav, setActiveNav] = useState('Khám phá')
   const [query, setQuery] = useState('')
@@ -56,23 +54,6 @@ function App() {
   const [loading, setLoading] = useState(true)
   const [currentPage, setCurrentPage] = useState(1)
 
-  const announce = useCallback((text: string, kind: 'success' | 'error' = 'success') => { setNotice({ text, kind }); window.setTimeout(() => setNotice(null), 4200) }, [])
-  useEffect(() => {
-    let active = true
-    request<Product[]>('/products')
-      .then((data) => { if (active) setProducts(Array.isArray(data) ? data : []) })
-      .catch((error: unknown) => { if (active) announce(error instanceof Error ? error.message : 'Không thể tải sản phẩm', 'error') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [announce])
-  useEffect(() => {
-    if (!user) return
-    let active = true
-    request<Profile>(`/users/${user.userId}/profile`, {}, user.token)
-      .then((data) => { if (active) setProfile(data) })
-      .catch(() => { if (active) setProfile({}) })
-    return () => { active = false }
-  }, [user])
 
   const filtered = useMemo(() => products.filter((product) => (category === 'Tất cả' || product.category === category) && `${product.name} ${product.description} ${product.category}`.toLowerCase().includes(query.toLowerCase())), [products, category, query])
   const pageCount = Math.max(1, Math.ceil(filtered.length / PRODUCTS_PER_PAGE))
@@ -94,23 +75,17 @@ function App() {
         <button className={`nav-item ${activeNav === 'Yêu thích' ? 'active' : ''}`} onClick={() => { setActiveNav('Yêu thích'); announce('Danh sách yêu thích sẽ sớm có mặt.') }}><Icon name="heart"/><span>Yêu thích</span><span className="nav-soon">SOON</span></button>
       </nav>
       <div className="sidebar-label collections-label">BỘ SƯU TẬP</div>
-      <div className="collection-list"><button onClick={() => chooseCategory('Templates')}><i className="collection-dot mint"/>Templates<span>08</span></button><button onClick={() => chooseCategory('Graphics')}><i className="collection-dot coral"/>Graphics<span>12</span></button><button onClick={() => chooseCategory('Fonts')}><i className="collection-dot lilac"/>Fonts<span>06</span></button></div>
       <div className="sidebar-bottom"><div className="help-card"><div className="help-spark"><Icon name="sparkle" size={17}/></div><strong>Ý tưởng xứng đáng được nhìn thấy.</strong><p>Chia sẻ tác phẩm tiếp theo của bạn với cộng đồng.</p><button onClick={() => user ? setModal('sell') : (setAuthMode('login'), setModal('auth'))}>Bắt đầu bán <Icon name="arrow" size={15}/></button><div className="help-orb orb-one"/><div className="help-orb orb-two"/></div><button className="sidebar-link" onClick={() => announce('Cài đặt sẽ sớm có mặt.')}><Icon name="grid" size={17}/> Cài đặt</button><button className="sidebar-link" onClick={() => announce('Trung tâm trợ giúp đang được hoàn thiện.')}><Icon name="sparkle" size={17}/> Trợ giúp</button></div>
       <div className="sidebar-footer"><span>© 2025 Abstraction Inc.</span><button onClick={() => announce('Điều khoản dịch vụ đang được cập nhật.')}>Điều khoản</button></div>
     </aside>
 
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb"><span>Workspace</span><Icon name="chevron" size={14}/><strong>{activeNav}</strong></div><div className="topbar-right"><label className="global-search"><Icon name="search" size={17}/><input placeholder="Tìm kiếm tài nguyên..." value={query} onChange={(event) => searchProducts(event.target.value)}/><kbd>⌘ K</kbd></label><button className="icon-button notification-button" aria-label="Thông báo" onClick={() => announce('Bạn đã xem hết thông báo mới.')}><Icon name="bell" size={19}/><i/></button><span className="topbar-divider"/>{user ? <div className="user-menu"><button className="user-menu-button" onClick={() => setActiveNav('Hồ sơ')}><Avatar name={profile.fullName || user.name} url={profile.avatarUrl} size="small"/><span><b>{profile.fullName || user.name}</b><small>Thành viên</small></span><Icon name="chevron" size={15}/></button><button className="icon-button logout-icon" title="Đăng xuất" onClick={signOut}><Icon name="logout" size={17}/></button></div> : <div className="guest-actions"><button className="text-action" onClick={() => { setAuthMode('login'); setModal('auth') }}>Đăng nhập</button><button className="button button-dark button-small" onClick={() => { setAuthMode('register'); setModal('auth') }}>Tạo tài khoản <Icon name="arrow" size={14}/></button></div>}</div></header>
 
-      <div className={`page-content ${user && activeNav === 'Hồ sơ' ? 'profile-mode' : ''}`}>
-        {user && activeNav === 'Hồ sơ' && <ProfilePage user={user} profile={profile} products={products.filter((product) => product.sellerId === user.userId)} onEdit={() => setModal('profile')} onSell={() => setModal('sell')} onProductClick={(product) => { setEditingProduct(product); setModal('edit-product') }}/ >}
         <section className="hero-banner"><div className="hero-content"><div className="eyebrow"><span className="live-dot"/> KHÔNG GIAN SÁNG TẠO CỦA BẠN</div><h1>Tạo nên điều<br/><em>khác biệt.</em></h1><p>Một góc nhỏ dành cho những ý tưởng lớn.<br className="desktop-only"/> Khám phá, chia sẻ và truyền cảm hứng.</p><div className="hero-actions"><button className="button button-light" onClick={() => document.getElementById('marketplace')?.scrollIntoView({ behavior: 'smooth' })}>Khám phá ngay <Icon name="arrow" size={16}/></button><button className="hero-link" onClick={() => user ? setModal('sell') : (setAuthMode('register'), setModal('auth'))}>Bắt đầu bán <Icon name="arrow" size={15}/></button></div><div className="hero-proof"><div className="proof-avatars"><span>H</span><span>M</span><span>A</span><span>N</span></div><span>Được tạo bởi <b>những người sáng tạo</b></span><i/></div></div><div className="hero-art" aria-hidden="true"><div className="art-ring ring-one"/><div className="art-ring ring-two"/><div className="art-card art-card-back"><span className="art-sun"/><span className="art-line line-a"/><span className="art-line line-b"/><span className="art-label">FORM / 024</span></div><div className="art-card art-card-front"><span className="art-kicker">A STUDY IN</span><strong>quiet<br/>forms</strong><span className="art-shape"/><span className="art-index">NO. 08 — 25</span></div><div className="art-sticker">MADE<br/>WITH<br/><b>INTENT.</b></div><div className="art-floating"><Icon name="sparkle" size={17}/></div></div><div className="hero-bottom-note"><span>CHAPTER 01</span><span>MAKE YOURSELF AT HOME</span></div><div className="hero-noise"/></section>
 
         <section className="stats-row" aria-label="Thống kê marketplace"><div className="stat-item"><div className="stat-icon mint-icon"><Icon name="box" size={18}/></div><div><strong>{products.length}<span>+</span></strong><small>Sản phẩm sáng tạo</small></div></div><div className="stat-item"><div className="stat-icon peach-icon"><Icon name="grid" size={18}/></div><div><strong>{categoriesStat || 4}<span></span></strong><small>Danh mục nổi bật</small></div></div><div className="stat-item"><div className="stat-icon lilac-icon"><Icon name="user" size={18}/></div><div><strong>2.4k<span>+</span></strong><small>Nhà sáng tạo</small></div></div><div className="stat-note"><span className="tiny-stars">✳</span> Mỗi ý tưởng đều có một nơi thuộc về.</div></section>
 
-        <section className="category-section" id="categories"><div className="section-heading"><div><span className="section-kicker">TÌM ĐIỀU BẠN ĐANG TÌM</span><h2>Khám phá danh mục</h2></div><button className="subtle-link" onClick={() => chooseCategory('Tất cả')}>Tất cả danh mục <Icon name="arrow" size={15}/></button></div><div className="category-grid">{[{name:'Templates',type:'template',color:'mint',count:'08 BỘ SƯU TẬP',desc:'Thiết kế sẵn, ý tưởng mở'}, {name:'Graphics',type:'graphic',color:'peach',count:'12 BỘ SƯU TẬP',desc:'Từng nét vẽ kể câu chuyện'}, {name:'Fonts',type:'font',color:'lilac',count:'06 BỘ SƯU TẬP',desc:'Tìm đúng giọng điệu thị giác'}, {name:'Illustrations',type:'illustration',color:'yellow',count:'09 BỘ SƯU TẬP',desc:'Một thế giới trong nét vẽ'}].map((item, index) => <button key={item.name} className={`category-card cat-${item.color} ${category === item.name ? 'category-selected' : ''}`} onClick={() => { chooseCategory(item.name); document.getElementById('marketplace')?.scrollIntoView({ behavior: 'smooth' }) }}><span className="category-index">0{index + 1} / 04</span><CategoryArt type={item.type}/><span className="category-meta">{item.count}</span><strong>{item.name}</strong><span className="category-desc">{item.desc}</span><span className="category-arrow"><Icon name="arrow" size={17}/></span></button>)}</div></section>
 
-        <section className="market-section" id="marketplace"><div className="section-heading market-heading"><div><span className="section-kicker">ĐƯỢC CỘNG ĐỒNG YÊU THÍCH</span><h2>Sản phẩm nổi bật <span className="heading-spark">✳</span></h2></div><button className="button button-outline" onClick={() => user ? setModal('sell') : (setAuthMode('login'), setModal('auth'))}><Icon name="plus" size={16}/> Đăng sản phẩm</button></div><div className="market-toolbar"><div className="filter-tabs">{['Tất cả', 'Templates', 'Graphics', 'Fonts', 'Illustrations'].map((item) => <button key={item} className={category === item ? 'filter-active' : ''} onClick={() => setCategory(item)}>{item}</button>)}</div><button className="filter-button" onClick={() => announce('Bộ lọc nâng cao sẽ sớm có mặt.')}><Icon name="filter" size={15}/> Bộ lọc</button></div><div className="product-grid">{loading ? <div className="empty-state"><div className="loading-mark"><span/><span/><span/></div><strong>Đang tìm những ý tưởng hay...</strong><p>Chờ Abstraction một chút nhé.</p></div> : filtered.length ? pageProducts.map((product, index) => <ProductCard key={product.id} product={product} index={index} onClick={() => { setSelected(product); setModal('detail') }}/>) : <div className="empty-state"><span className="empty-art"><Icon name="search" size={24}/></span><strong>{query ? 'Chưa tìm thấy sản phẩm phù hợp' : 'Gian hàng đang chờ ý tưởng đầu tiên'}</strong><p>{query ? 'Thử đổi từ khóa hoặc xem tất cả sản phẩm nhé.' : 'Hãy là người đầu tiên chia sẻ sản phẩm với cộng đồng.'}</p>{!query && <button className="button button-dark button-small" onClick={() => user ? setModal('sell') : (setAuthMode('register'), setModal('auth'))}>Đăng sản phẩm đầu tiên <Icon name="arrow" size={14}/></button>}</div>}</div>{!loading && filtered.length > 0 && <ProductPagination currentPage={displayPage} pageCount={pageCount} onPageChange={setCurrentPage}/>}<div className="market-footer"><span>ĐANG HIỂN THỊ <b>{filtered.length ? (displayPage - 1) * PRODUCTS_PER_PAGE + 1 : 0}–{Math.min(displayPage * PRODUCTS_PER_PAGE, filtered.length)}</b> TRONG <b>{filtered.length}</b> SẢN PHẨM</span><button onClick={() => { chooseCategory('Tất cả'); searchProducts('') }}>XEM TẤT CẢ SẢN PHẨM <Icon name="arrow" size={14}/></button></div></section>
 
         <section className="creator-banner"><div className="creator-copy"><span className="section-kicker">DÀNH CHO NGƯỜI SÁNG TẠO</span><h2>Ý tưởng của bạn<br/>xứng đáng <em>được chia sẻ.</em></h2><p>Mang sản phẩm của bạn đến gần hơn với những người đang tìm kiếm điều đặc biệt.</p><button className="button button-dark" onClick={() => user ? setModal('sell') : (setAuthMode('register'), setModal('auth'))}>Trở thành người bán <Icon name="arrow" size={15}/></button><div className="creator-stats"><span><b>0%</b> phí đăng ký</span><i/><span><b>24/7</b> luôn mở cửa</span></div></div><div className="creator-art"><div className="creator-grid"/><div className="creator-note"><span>FIELD NOTES — 04</span><strong>Good things<br/>take shape.</strong><i>ABSTRACTION STUDIO / 2025</i></div><div className="creator-sticker">YOUR<br/><b>IDEA</b><br/>HERE</div><div className="creator-orbit"/></div></section>
 
@@ -119,8 +94,6 @@ function App() {
     </main>
 
     {notice && <div className={`toast toast-${notice.kind}`} role="status"><span className="toast-icon"><Icon name={notice.kind === 'success' ? 'check' : 'close'} size={17}/></span>{notice.text}<button onClick={() => setNotice(null)} aria-label="Đóng"><Icon name="close" size={15}/></button></div>}
-    {modal && <Modal onClose={() => setModal(null)}><div className="modal-body">{modal === 'auth' && <AuthForm mode={authMode} setMode={setAuthMode} onSuccess={acceptAuth} onError={(message) => announce(message, 'error')}/ >}{(modal === 'sell' || modal === 'edit-product') && user && <ProductForm product={modal === 'edit-product' ? editingProduct || undefined : undefined} token={user.token} onCancel={() => setModal(null)} onSuccess={(product) => { setProducts((current) => modal === 'edit-product' ? current.map((item) => item.id === product.id ? product : item) : [product, ...current]); setCurrentPage(1); setModal(null); announce(modal === 'edit-product' ? 'Sản phẩm đã được cập nhật!' : 'Sản phẩm đã được đăng thành công!') }} onError={(message) => announce(message, 'error')}/ >}{modal === 'profile' && user && <ProfileForm user={user} profile={profile} onCancel={() => setModal(null)} onSuccess={(next) => { setProfile(next); setModal(null); announce('Hồ sơ của bạn đã được cập nhật.') }} onError={(message) => announce(message, 'error')}/ >}{modal === 'detail' && selected && <ProductDetail product={selected} onClose={() => setModal(null)}/>}</div></Modal>}
-    {user && activeNav !== 'Hồ sơ' && <button className="profile-edit-fab" onClick={() => setModal('profile')}><Icon name="edit" size={16}/> Chỉnh sửa hồ sơ</button>}
   </div>
 }
 
@@ -194,35 +167,10 @@ function AuthForm({ mode, setMode, onSuccess, onError }: { mode: 'login' | 'regi
   }
   return <div className="auth-layout"><div className="auth-decoration"><a className="brand auth-brand" href="#home"><span className="brand-mark"><span/><span/><span/><span/></span><span className="brand-word">abstraction<span className="brand-period">.</span><small>CREATIVE MARKETPLACE</small></span></a><div className="auth-deco-copy"><span className="section-kicker">MỘT KHÔNG GIAN, VÔ VÀN Ý TƯỞNG</span><h2>Make room<br/>for <em>possibility.</em></h2><span className="auth-deco-sticker">EST.<br/><b>2025</b></span><span className="auth-deco-orb"/></div><small>THINK DIFFERENT. MAKE SOMETHING.</small></div><form className="auth-form" onSubmit={submit}><div className="auth-form-head"><span className="section-kicker">{mode === 'login' ? 'CHÀO MỪNG TRỞ LẠI' : 'BẮT ĐẦU HÀNH TRÌNH'}</span><h2>{mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</h2><p>{mode === 'login' ? 'Tiếp tục hành trình sáng tạo của bạn.' : 'Tham gia cộng đồng những người tạo nên khác biệt.'}</p></div><div className="auth-fields">{mode === 'register' && <><Field label="Tên hiển thị" name="fullName" placeholder="Nguyễn Minh Anh" required/><Field label="Email" name="email" type="email" placeholder="ban@email.com" required/></>}<Field label="Tên đăng nhập" name="userName" placeholder="ten-dang-nhap" required autoComplete="username"/><Field label="Mật khẩu" name="password" type="password" placeholder="••••••••" minLength={6} required autoComplete={mode === 'login' ? 'current-password' : 'new-password'}/>{mode === 'register' && <Field label="Xác nhận mật khẩu" name="confirmationPassword" type="password" placeholder="Nhập lại mật khẩu" minLength={6} required/>}</div>{mode === 'login' && <button type="button" className="forgot-link" onClick={() => onError('Vui lòng liên hệ quản trị viên để đặt lại mật khẩu.')}>Quên mật khẩu?</button>}<button className="button button-dark auth-submit" disabled={busy}>{busy ? 'Đang xử lý...' : mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'} <Icon name="arrow" size={16}/></button><div className="auth-switch">{mode === 'login' ? 'Chưa có tài khoản?' : 'Đã có tài khoản?'} <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>{mode === 'login' ? 'Đăng ký ngay' : 'Đăng nhập'}</button></div><div className="auth-terms">Bằng cách tiếp tục, bạn đồng ý với <a href="#terms" onClick={(event) => event.preventDefault()}>Điều khoản</a> và <a href="#privacy" onClick={(event) => event.preventDefault()}>Chính sách bảo mật</a>.</div></form></div>
 }
-function Field({ label, name, type = 'text', placeholder, required = false, minLength, autoComplete, defaultValue }: { label: string; name: string; type?: string; placeholder?: string; required?: boolean; minLength?: number; autoComplete?: string; defaultValue?: string | number }) { return <label className="form-field"><span>{label}</span><input name={name} type={type} placeholder={placeholder} required={required} minLength={minLength} autoComplete={autoComplete} defaultValue={defaultValue}/></label> }
 
-function ProductForm({ token, product, onCancel, onSuccess, onError }: { token: string; product?: Product; onCancel: () => void; onSuccess: (product: Product) => void; onError: (message: string) => void }) {
-  const [busy, setBusy] = useState(false)
-  const editing = Boolean(product)
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setBusy(true)
-    const data = new FormData(event.currentTarget)
-    const payload = {
-      name: String(data.get('name')).trim(),
-      description: String(data.get('description')),
-      category: String(data.get('category')),
-      price: Number(data.get('price')),
-      stock: Number(data.get('stock')),
-      attributes: product?.attributes || {},
-    }
-
-    try {
-      const path = editing ? `/products/${product?.id}` : '/products'
-      const result = await request<Product>(path, { method: editing ? 'PUT' : 'POST', body: JSON.stringify(payload) }, token)
-      onSuccess(result)
-    } catch (error) {
-      onError(error instanceof Error ? error.message : 'Không thể lưu sản phẩm.')
-    } finally {
-      setBusy(false)
-    }
   }
+  return <form className="seller-form" onSubmit={submit}><div className="form-heading"><span className="section-kicker">CHIA SẺ ĐIỀU BẠN TẠO RA</span><h2>Đăng sản phẩm</h2><p>Đưa tác phẩm tiếp theo của bạn đến gần cộng đồng.</p></div><label className="upload-zone"><span className="upload-icon"><Icon name="image" size={22}/></span><strong>Thêm ảnh sản phẩm</strong><span>Ảnh xem trước sẽ được thêm vào sản phẩm của bạn<br/>(Tính năng tải ảnh sẽ sớm có mặt.)</span><input type="file" accept="image/*" disabled/><span className="upload-button"><Icon name="upload" size={15}/> Chọn ảnh</span></label><div className="form-fields-grid"><Field label="Tên sản phẩm" name="name" placeholder="Ví dụ: The Minimal Portfolio" required/><label className="form-field"><span>Danh mục</span><select name="category" defaultValue="Templates"><option>Templates</option><option>Graphics</option><option>Fonts</option><option>Illustrations</option><option>Other</option></select></label><label className="form-field field-full"><span>Mô tả</span><textarea name="description" placeholder="Điều gì làm sản phẩm này đặc biệt?" rows={3}/></label><Field label="Giá bán (VND)" name="price" type="number" placeholder="120000" minLength={0} required/><Field label="Số lượng" name="stock" type="number" placeholder="10" required/></div><div className="modal-actions"><button type="button" className="button button-quiet" onClick={onCancel}>Hủy</button><button className="button button-dark" disabled={busy}>{busy ? 'Đang đăng...' : 'Đăng sản phẩm'} <Icon name="arrow" size={15}/></button></div></form>
+}
 
   return <form className="seller-form" onSubmit={submit}>
     <div className="form-heading"><span className="section-kicker">{editing ? 'CẬP NHẬT GIAN HÀNG' : 'CHIA SẺ ĐIỀU BẠN TẠO RA'}</span><h2>{editing ? 'Chỉnh sửa sản phẩm' : 'Đăng sản phẩm'}</h2><p>{editing ? 'Cập nhật thông tin sản phẩm đang bán.' : 'Đưa tác phẩm tiếp theo của bạn đến gần cộng đồng.'}</p></div>
