@@ -11,4 +11,14 @@ public class ProductResponseDTO : BaseDTO
     public decimal Price { get; set; }
     public int Stock { get; set; }
     public Dictionary<string, JsonElement> Attributes { get; set; } = [];
+    public List<ProductVariantResponseDTO> Variants { get; set; } = [];
+}
+
+public class ProductVariantResponseDTO
+{
+    public string Id { get; set; } = string.Empty;
+    public string Sku { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public int Stock { get; set; }
+    public Dictionary<string, JsonElement> Attributes { get; set; } = [];
 }

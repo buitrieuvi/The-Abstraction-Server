@@ -194,6 +194,27 @@ using (var scope = app.Services.CreateScope())
 
     // EnsureCreated does not add new tables to an existing SQLite database.
     await dbContext.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS ProductVariants (
+            Id TEXT NOT NULL CONSTRAINT PK_ProductVariants PRIMARY KEY,
+            CreatedDate TEXT NOT NULL,
+            ModifiedDate TEXT NOT NULL,
+            ProductId TEXT NOT NULL,
+            Sku TEXT NOT NULL,
+            Price TEXT NOT NULL,
+            Stock INTEGER NOT NULL,
+            DynamicAttributes TEXT NOT NULL,
+            CONSTRAINT FK_ProductVariants_Products_ProductId FOREIGN KEY (ProductId) REFERENCES Products (Id) ON DELETE CASCADE
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_ProductVariants_Sku ON ProductVariants (Sku);
+        """);
+    // Preserve each existing product's current price and stock as its initial SKU.
+    await dbContext.Database.ExecuteSqlRawAsync("""
+        INSERT INTO ProductVariants (Id, CreatedDate, ModifiedDate, ProductId, Sku, Price, Stock, DynamicAttributes)
+        SELECT lower(hex(randomblob(16))), CreatedDate, ModifiedDate, Id, 'LEGACY-' || Id, Price, Stock, DynamicAttributes
+        FROM Products p
+        WHERE NOT EXISTS (SELECT 1 FROM ProductVariants v WHERE v.ProductId = p.Id);
+        """);
+    await dbContext.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS Products (
             Id TEXT NOT NULL CONSTRAINT PK_Products PRIMARY KEY,
             CreatedDate TEXT NOT NULL,
