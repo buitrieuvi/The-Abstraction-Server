@@ -1,3 +1,4 @@
+#nullable enable
 namespace TheAbstraction.Domain.Entities;
 
 public class UserProfile : BaseEntity

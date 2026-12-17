@@ -1,3 +1,4 @@
+#nullable enable
 namespace TheAbstraction.Application.DTOs.User;
 
 public class UserProfileResponseDTO

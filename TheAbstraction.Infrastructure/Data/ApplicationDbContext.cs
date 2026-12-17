@@ -9,6 +9,7 @@ namespace TheAbstraction.Infrastructure.Data
     {
         public DbSet<UserProfile> UserProfiles => Set<UserProfile>();
         public DbSet<Product> Products => Set<Product>();
+        public DbSet<Category> Categories => Set<Category>();
         public DbSet<ProductVariant> ProductVariants => Set<ProductVariant>();
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -16,8 +17,8 @@ namespace TheAbstraction.Infrastructure.Data
             base.OnModelCreating(modelBuilder);
             modelBuilder.Entity<UserProfile>().HasIndex(profile => profile.UserId).IsUnique();
             modelBuilder.Entity<UserProfile>().Property(profile => profile.UserId).IsRequired();
-            modelBuilder.Entity<Product>().HasIndex(product => product.Category);
-            modelBuilder.Entity<Product>().Property(product => product.DynamicAttributes).IsRequired();
+            modelBuilder.Entity<Category>().HasIndex(category => category.Name).IsUnique();
+            modelBuilder.Entity<Product>().HasOne(product => product.Category).WithMany(category => category.Products).HasForeignKey(product => product.CategoryId).OnDelete(DeleteBehavior.Restrict);
             modelBuilder.Entity<Product>().HasMany(product => product.Variants).WithOne(variant => variant.Product).HasForeignKey(variant => variant.ProductId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<ProductVariant>().HasIndex(variant => variant.Sku).IsUnique();
             modelBuilder.Entity<ProductVariant>().Property(variant => variant.DynamicAttributes).IsRequired();

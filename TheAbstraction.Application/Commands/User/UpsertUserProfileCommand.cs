@@ -1,3 +1,4 @@
+#nullable enable
 using MediatR;
 using TheAbstraction.Application.DTOs.User;
 using TheAbstraction.Application.Common.Interfaces.User;
