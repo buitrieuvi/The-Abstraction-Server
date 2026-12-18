@@ -1,9 +1,11 @@
 import { createContext, useContext, useMemo, useState } from 'react'
-import { Link, NavLink, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Masonry, ResponsiveMasonry } from 'react-responsive-masonry'
 import { motion } from 'motion/react'
-import { FiArrowLeft, FiArrowUpRight, FiBookmark, FiCheck, FiCompass, FiGrid, FiHeart, FiHome, FiImage, FiPlus, FiSearch, FiSend, FiUser, FiX } from 'react-icons/fi'
+import { FiArrowLeft, FiArrowUpRight, FiBookmark, FiCheck, FiCompass, FiGrid, FiHeart, FiHome, FiImage, FiLogOut, FiMessageCircle, FiPlus, FiSearch, FiSend, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { FaFacebookF } from 'react-icons/fa'
+import { FcGoogle } from 'react-icons/fc'
 import { Button } from '@/components/ui/button'
 import type { Board, Pin, PinComment } from './socialData'
 import { defaultBoards, defaultPins } from './socialData'
@@ -11,9 +13,58 @@ import './App.css'
 
 const PIN_KEY = ['social', 'pins']
 const BOARD_KEY = ['social', 'boards']
-const SELF_HANDLE = 'minhanh.studio'
-const SELF_NAME = 'Minh Anh'
 const SELF_AVATAR = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=120&h=120&q=80'
+const API = (import.meta.env.VITE_API_URL || '/api/v1').replace(/\/$/, '')
+const FEED_KEY = ['social', 'timeline']
+const FRIENDS_KEY = ['social', 'friends']
+
+type AuthSession = { userId: string; name: string; userName: string; token: string }
+
+async function authRequest<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${API}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  } catch {
+    throw new Error(`Không kết nối được máy chủ tại ${API}. Hãy kiểm tra API đang chạy.`)
+  }
+  if (!response.ok) {
+    const result = await response.json().catch(() => null)
+    const errors = result?.errors ? Object.values(result.errors).flat().join(' ') : ''
+    throw new Error(result?.message || result?.title || result?.detail || errors || `Yêu cầu thất bại (${response.status}).`)
+  }
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+
+type FeedPost = { id: string; authorId: string; content: string; createdDate: string; likeCount: number; commentCount: number }
+type FeedComment = { id: string; postId: string; authorId: string; content: string; createdDate: string }
+type FeedFriend = { userId: string; userName: string; fullName: string; status: string; createdDate: string }
+
+async function socialRequest<T>(path: string, token: string, init: RequestInit = {}): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`${API}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    })
+  } catch {
+    throw new Error(`Không kết nối được máy chủ tại ${API}. Hãy kiểm tra API đang chạy.`)
+  }
+  if (!response.ok) {
+    const result = await response.json().catch(() => null)
+    throw new Error(result?.message || result?.title || result?.detail || result?.error || `Yêu cầu thất bại (${response.status}).`)
+  }
+  if (response.status === 204) return undefined as T
+  return response.json() as Promise<T>
+}
+
+function readSession(): AuthSession | null {
+  try {
+    const value = JSON.parse(localStorage.getItem('abstraction-user') || 'null')
+    if (!value?.token || !value?.userId) return null
+    return { userId: value.userId, name: value.name || value.fullName || 'Thành viên', userName: value.userName || value.name || 'member', token: value.token }
+  } catch { return null }
+}
 
 function readLocal<T>(key: string, fallback: T): T {
   try {
@@ -36,16 +87,37 @@ type SocialContextValue = {
 }
 
 const SocialContext = createContext<SocialContextValue | null>(null)
+type AuthContextValue = AuthSession & { signOut: () => void }
+const AuthContext = createContext<AuthContextValue | null>(null)
 function useSocial() {
   const context = useContext(SocialContext)
   if (!context) throw new Error('Social pages need SocialContext')
   return context
 }
+function useAuth() {
+  const session = useContext(AuthContext)
+  if (!session) throw new Error('Private pages need an authenticated session')
+  return session
+}
 
 export default function App() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [session, setSession] = useState<AuthSession | null>(readSession)
   const client = useQueryClient()
-  const pinsQuery = useQuery({ queryKey: PIN_KEY, queryFn: () => readLocal('abstraction-social-pins', defaultPins), staleTime: Infinity })
-  const boardsQuery = useQuery({ queryKey: BOARD_KEY, queryFn: () => readLocal('abstraction-social-boards', defaultBoards), staleTime: Infinity })
+  const pinsQuery = useQuery({ queryKey: PIN_KEY, queryFn: () => readLocal('abstraction-social-pins', defaultPins), staleTime: Infinity, enabled: Boolean(session) })
+  const boardsQuery = useQuery({ queryKey: BOARD_KEY, queryFn: () => readLocal('abstraction-social-boards', defaultBoards), staleTime: Infinity, enabled: Boolean(session) })
+
+  const finishLogin = (next: AuthSession) => {
+    localStorage.setItem('abstraction-user', JSON.stringify(next))
+    setSession(next)
+    navigate('/', { replace: true })
+  }
+  const signOut = () => {
+    localStorage.removeItem('abstraction-user')
+    setSession(null)
+    navigate('/login', { replace: true })
+  }
 
   const changePins = (change: (current: Pin[]) => Pin[]) => {
     const next = change(client.getQueryData<Pin[]>(PIN_KEY) ?? defaultPins)
@@ -58,11 +130,90 @@ export default function App() {
     try { localStorage.setItem('abstraction-social-boards', JSON.stringify(next)) } catch { /* Keep this session usable if browser storage is full. */ }
   }
 
+  if (!session) {
+    const path = location.pathname
+    const mode = path === '/register' ? 'register' : path === '/forgot-password' ? 'forgot' : 'login'
+    return <AuthPage mode={mode} onAuthenticated={finishLogin}/>
+  }
+  if (location.pathname === '/login' || location.pathname === '/register' || location.pathname === '/forgot-password') return <Navigate to="/" replace/>
   if (pinsQuery.isPending || boardsQuery.isPending) return <div className="social-loading"><span className="loading-ring"/><p>Đang mở bảng cảm hứng…</p></div>
-  return <SocialContext.Provider value={{ pins: pinsQuery.data ?? defaultPins, boards: boardsQuery.data ?? defaultBoards, changePins, changeBoards }}><SocialShell/></SocialContext.Provider>
+  return <SocialContext.Provider value={{ pins: pinsQuery.data ?? defaultPins, boards: boardsQuery.data ?? defaultBoards, changePins, changeBoards }}><AuthContext.Provider value={{ ...session, signOut }}><SocialShell/></AuthContext.Provider></SocialContext.Provider>
+}
+
+type AuthMode = 'login' | 'register' | 'forgot'
+type ApiLoginResult = { userId: string; name: string; token: string }
+
+function AuthPage({ mode, onAuthenticated }: { mode: AuthMode; onAuthenticated: (session: AuthSession) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setSuccess('')
+    const data = new FormData(event.currentTarget)
+    try {
+      if (mode === 'forgot') {
+        await authRequest<void>('/auth/forgot-password', { email: String(data.get('email')).trim() })
+        setSuccess('Nếu email này đã đăng ký, hướng dẫn đặt lại mật khẩu sẽ được gửi đến hộp thư của bạn.')
+        return
+      }
+      const userName = String(data.get('userName')).trim()
+      const password = String(data.get('password'))
+      if (mode === 'register') {
+        const fullName = String(data.get('fullName')).trim()
+        const email = String(data.get('email')).trim()
+        const confirmationPassword = String(data.get('confirmationPassword'))
+        if (password !== confirmationPassword) throw new Error('Mật khẩu xác nhận chưa khớp.')
+        await authRequest<void>('/users', { fullName, userName, email, password, confirmationPassword, roles: ['user'] })
+      }
+      const result = await authRequest<ApiLoginResult>('/auth/login', { userName, password })
+      onAuthenticated({ ...result, name: result.name || String(data.get('fullName') || userName), userName })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const signInWithProvider = (provider: 'google' | 'facebook') => {
+    const url = provider === 'google' ? import.meta.env.VITE_GOOGLE_AUTH_URL : import.meta.env.VITE_FACEBOOK_AUTH_URL
+    if (url) window.location.assign(url)
+    else setError(`Đăng nhập ${provider === 'google' ? 'Google' : 'Facebook'} chưa được cấu hình ở máy chủ.`)
+  }
+
+  const title = mode === 'login' ? 'Chào bạn trở lại' : mode === 'register' ? 'Tạo tài khoản mới' : 'Đặt lại mật khẩu'
+  const subtitle = mode === 'login' ? 'Đăng nhập để tiếp tục lưu những điều bạn yêu thích.' : mode === 'register' ? 'Tạo một không gian riêng cho những ý tưởng của bạn.' : 'Nhập email đã đăng ký, chúng tôi sẽ gửi hướng dẫn đặt lại.'
+  return <main className="auth-screen">
+    <section className="auth-showcase">
+      <Link to="/login" className="social-brand auth-brand"><span className="brand-symbol"><i/><i/><i/><i/></span><span>pinspace<span className="brand-dot">.</span></span></Link>
+      <div className="auth-showcase-copy"><span className="auth-kicker"><i/> A PLACE FOR GOOD IDEAS</span><h1>Ý tưởng đẹp<br/>nên được <em>giữ lại.</em></h1><p>Khám phá những góc nhìn mới, lưu cảm hứng của bạn và tạo nên bộ sưu tập mang dấu ấn riêng.</p><div className="auth-preview"><img src="https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=560&q=85" alt="Góc nhà ngập nắng"/><img src="https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=360&q=85" alt="Bàn vẽ sáng tạo"/><img src="https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=360&q=85" alt="Bó hoa mùa hè"/></div><div className="auth-social-proof"><div className="auth-avatar-stack"><img src={SELF_AVATAR} alt=""/><img src="https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=80&h=80&q=80" alt=""/><img src="https://images.unsplash.com/photo-1531123897727-8f129e1688ce?auto=format&fit=crop&w=80&h=80&q=80" alt=""/></div><span><b>Những ý tưởng mới</b><small>được chia sẻ mỗi ngày</small></span></div></div>
+      <span className="auth-showcase-footer">SƯU TẦM CẢM HỨNG · CHIA SẺ ĐIỀU BẠN YÊU</span>
+    </section>
+    <section className="auth-panel-wrap"><div className="auth-panel">
+      <div className="auth-mobile-brand"><Link to="/login" className="social-brand"><span className="brand-symbol"><i/><i/><i/><i/></span><span>pinspace<span className="brand-dot">.</span></span></Link></div>
+      <div className="auth-heading"><span className="auth-step">{mode === 'login' ? 'ĐĂNG NHẬP' : mode === 'register' ? 'THAM GIA PINSPACE' : 'KHÔI PHỤC TÀI KHOẢN'}</span><h2>{title}</h2><p>{subtitle}</p></div>
+      {mode !== 'forgot' && <div className="auth-provider-row"><button type="button" onClick={() => signInWithProvider('google')}><FcGoogle/> Tiếp tục với Google</button><button type="button" onClick={() => signInWithProvider('facebook')}><FaFacebookF/> Facebook</button></div>}
+      {mode !== 'forgot' && <div className="auth-divider"><span/>hoặc dùng email<span/></div>}
+      <form className="auth-form" onSubmit={submit}>
+        {mode === 'register' && <label className="auth-field">Tên hiển thị<input name="fullName" autoComplete="name" placeholder="Nguyễn Minh Anh" minLength={2} maxLength={80} required/></label>}
+        {mode !== 'login' && <label className="auth-field">Email<input name="email" type="email" autoComplete="email" placeholder="ban@email.com" required/></label>}
+        {mode !== 'forgot' && <label className="auth-field">Tên đăng nhập<input name="userName" autoComplete="username" placeholder="ten-dang-nhap" minLength={3} required/></label>}
+        {mode !== 'forgot' && <label className="auth-field">Mật khẩu<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Ít nhất 8 ký tự" minLength={6} required/></label>}
+        {mode === 'register' && <label className="auth-field">Nhập lại mật khẩu<input name="confirmationPassword" type="password" autoComplete="new-password" placeholder="Nhập lại mật khẩu" minLength={6} required/></label>}
+        {mode === 'login' && <Link to="/forgot-password" className="auth-forgot-link">Quên mật khẩu?</Link>}
+        {error && <p className="auth-feedback auth-error" role="alert">{error}</p>}{success && <p className="auth-feedback auth-success" role="status">{success}</p>}
+        <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Đang xử lý…' : mode === 'login' ? 'Đăng nhập' : mode === 'register' ? 'Tạo tài khoản' : 'Gửi hướng dẫn'}<FiArrowUpRight/></button>
+      </form>
+      <div className="auth-switch">{mode === 'login' ? <>Chưa có tài khoản? <Link to="/register">Đăng ký miễn phí</Link></> : mode === 'register' ? <>Đã có tài khoản? <Link to="/login">Đăng nhập</Link></> : <>Nhớ lại mật khẩu? <Link to="/login">Quay lại đăng nhập</Link></>}</div>
+      <p className="auth-terms">Bằng cách tiếp tục, bạn đồng ý với <a href="#terms">Điều khoản sử dụng</a> và <a href="#privacy">Chính sách riêng tư</a>.</p>
+    </div><Link to="/login" className="auth-help">Cần trợ giúp? <span>Liên hệ chúng tôi</span></Link></section>
+  </main>
 }
 
 function SocialShell() {
+  const session = useAuth()
   const [searchText, setSearchText] = useState('')
   const navigate = useNavigate()
   const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
@@ -77,22 +228,24 @@ function SocialShell() {
       <div className="sidebar-caption">KHÔNG GIAN CỦA BẠN</div>
       <nav className="social-nav" aria-label="Điều hướng chính">
         <NavLink to="/" end className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiHome/><span>Trang chủ</span></NavLink>
+        <NavLink to="/feed" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiMessageCircle/><span>Bản tin</span></NavLink>
         <NavLink to="/search?q=thi%E1%BA%BFt%20k%E1%BA%BF" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiCompass/><span>Khám phá</span></NavLink>
         <NavLink to="/boards" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiGrid/><span>Bộ sưu tập</span></NavLink>
-        <NavLink to={`/profile/${SELF_HANDLE}`} className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiUser/><span>Hồ sơ của tôi</span></NavLink>
+        <NavLink to={`/profile/${session.userName}`} className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiUser/><span>Hồ sơ của tôi</span></NavLink>
       </nav>
       <div className="sidebar-caption board-caption">BỘ SƯU TẬP GẦN ĐÂY <button aria-label="Xem tất cả bộ sưu tập" onClick={() => navigate('/boards')}><FiArrowUpRight/></button></div>
       <div className="sidebar-boards">{defaultBoards.slice(0, 3).map((board) => <Link key={board.id} to={`/board/${board.id}`}><span className="sidebar-board-dot" style={{ background: board.color }}/>{board.name}</Link>)}</div>
-      <div className="sidebar-bottom"><div className="sidebar-note"><span>✳</span><strong>Lưu lại những điều<br/>khiến bạn rung động.</strong><p>Mỗi ý tưởng hay đều bắt đầu từ một nơi.</p><Link to="/create">Tạo pin đầu tiên <FiArrowUpRight/></Link></div><div className="sidebar-user"><img src={SELF_AVATAR} alt=""/><span><b>{SELF_NAME}</b><small>@{SELF_HANDLE}</small></span><FiArrowUpRight/></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-note"><span>✳</span><strong>Lưu lại những điều<br/>khiến bạn rung động.</strong><p>Mỗi ý tưởng hay đều bắt đầu từ một nơi.</p><Link to="/create">Tạo pin đầu tiên <FiArrowUpRight/></Link></div><div className="sidebar-user"><img src={SELF_AVATAR} alt=""/><span><b>{session.name}</b><small>@{session.userName}</small></span><button className="logout-button" onClick={session.signOut} aria-label="Đăng xuất" title="Đăng xuất"><FiLogOut/></button></div></div>
     </aside>
 
     <main className="social-main">
       <header className="social-topbar">
         <form className="social-search" onSubmit={submitSearch}><FiSearch/><input aria-label="Tìm kiếm ý tưởng" placeholder="Tìm kiếm ý tưởng, người sáng tạo..." value={searchText} onChange={(event) => setSearchText(event.target.value)}/><kbd>↵</kbd></form>
-        <div className="topbar-actions"><Link to="/create" className="topbar-create"><FiPlus/><span>Tạo pin</span></Link><Link to={`/profile/${SELF_HANDLE}`} className="topbar-avatar" aria-label="Hồ sơ của Minh Anh"><img src={SELF_AVATAR} alt=""/></Link></div>
+        <div className="topbar-actions"><Link to="/create" className="topbar-create"><FiPlus/><span>Tạo pin</span></Link><button className="topbar-logout" type="button" onClick={session.signOut} aria-label="Đăng xuất" title="Đăng xuất"><FiLogOut/></button><Link to={`/profile/${session.userName}`} className="topbar-avatar" aria-label={`Hồ sơ của ${session.name}`}><img src={SELF_AVATAR} alt=""/></Link></div>
       </header>
       <div className="social-content"><Routes>
         <Route path="/" element={<HomePage/>}/>
+        <Route path="/feed" element={<FeedPage/>}/>
         <Route path="/search" element={<SearchPage/>}/>
         <Route path="/pin/:pinId" element={<PinDetailPage/>}/>
         <Route path="/profile/:handle" element={<ProfilePage/>}/>
@@ -101,23 +254,121 @@ function SocialShell() {
         <Route path="/create" element={<CreatePinPage/>}/>
         <Route path="*" element={<HomePage/>}/>
       </Routes></div>
-      <nav className="mobile-nav" aria-label="Điều hướng trên điện thoại"><NavLink to="/" end aria-label="Trang chủ"><FiHome/></NavLink><NavLink to="/search?q=thi%E1%BA%BFt%20k%E1%BA%BF" aria-label="Khám phá"><FiCompass/></NavLink><NavLink to="/create" className="mobile-create" aria-label="Tạo pin"><FiPlus/></NavLink><NavLink to="/boards" aria-label="Bộ sưu tập"><FiGrid/></NavLink><NavLink to={`/profile/${SELF_HANDLE}`} aria-label="Hồ sơ"><FiUser/></NavLink></nav>
+      <nav className="mobile-nav" aria-label="Điều hướng trên điện thoại"><NavLink to="/" end aria-label="Trang chủ"><FiHome/></NavLink><NavLink to="/feed" aria-label="Bản tin"><FiMessageCircle/></NavLink><NavLink to="/search?q=thi%E1%BA%BFt%20k%E1%BA%BF" aria-label="Khám phá"><FiCompass/></NavLink><NavLink to="/create" className="mobile-create" aria-label="Tạo pin"><FiPlus/></NavLink><NavLink to="/boards" aria-label="Bộ sưu tập"><FiGrid/></NavLink><NavLink to={`/profile/${session.userName}`} aria-label="Hồ sơ"><FiUser/></NavLink></nav>
     </main>
   </div>
 }
 
 function HomePage() {
   const { pins } = useSocial()
+  const session = useAuth()
   const [activeCategory, setActiveCategory] = useState('Dành cho bạn')
   const categories = ['Dành cho bạn', 'Nội thất', 'Lifestyle', 'Thiết kế', 'Kiến trúc', 'Nghệ thuật']
   const shownPins = activeCategory === 'Dành cho bạn' ? pins : pins.filter((pin) => pin.category === activeCategory)
   return <>
-    <section className="welcome-row"><div><p className="eyebrow">MỖI NGÀY MỘT CHÚT CẢM HỨNG</p><h1>Gom nhặt những <em>điều đẹp.</em></h1><p className="welcome-subtitle">Một góc nhỏ cho những ý tưởng bạn muốn giữ lại.</p></div><Link to={`/profile/${SELF_HANDLE}`} className="welcome-profile"><img src={SELF_AVATAR} alt=""/><span>Không gian của Minh Anh</span><FiArrowUpRight/></Link></section>
+    <section className="welcome-row"><div><p className="eyebrow">MỖI NGÀY MỘT CHÚT CẢM HỨNG</p><h1>Gom nhặt những <em>điều đẹp.</em></h1><p className="welcome-subtitle">Một góc nhỏ cho những ý tưởng bạn muốn giữ lại.</p></div><Link to={`/profile/${session.userName}`} className="welcome-profile"><img src={SELF_AVATAR} alt=""/><span>Không gian của {session.name}</span><FiArrowUpRight/></Link></section>
     <section className="feed-section"><div className="feed-heading"><div><span className="section-label">BẢNG TIN CỦA BẠN</span><h2>Ý tưởng dành cho bạn</h2></div><button className="feed-sort"><span className="sort-dot"/> Đang thịnh hành</button></div>
       <div className="category-pills" aria-label="Lọc theo chủ đề">{categories.map((category) => <button key={category} type="button" className={category === activeCategory ? 'selected' : ''} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
       <PinMasonry pins={shownPins}/>
     </section>
   </>
+}
+
+function FeedPage() {
+  const session = useAuth()
+  const client = useQueryClient()
+  const [content, setContent] = useState('')
+  const [likedIds, setLikedIds] = useState<string[]>(() => readLocal(`abstraction-liked-posts-${session.userId}`, []))
+  const friends = useQuery({ queryKey: [...FRIENDS_KEY, session.userId], queryFn: () => socialRequest<FeedFriend[]>('/social/friends', session.token), staleTime: 60_000 })
+  const feed = useInfiniteQuery({
+    queryKey: [...FEED_KEY, session.userId],
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => socialRequest<FeedPost[]>(`/social/feed?page=${pageParam}&pageSize=20`, session.token),
+    getNextPageParam: (lastPage, pages) => lastPage.length === 20 ? pages.length + 1 : undefined,
+  })
+  const publish = useMutation({
+    mutationFn: (text: string) => socialRequest<FeedPost>('/social/posts', session.token, { method: 'POST', body: JSON.stringify({ content: text }) }),
+    onSuccess: () => { setContent(''); void client.invalidateQueries({ queryKey: [...FEED_KEY, session.userId] }) },
+  })
+  const remove = useMutation({
+    mutationFn: (postId: string) => socialRequest<void>(`/social/posts/${encodeURIComponent(postId)}`, session.token, { method: 'DELETE' }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: [...FEED_KEY, session.userId] }),
+  })
+  const toggleLike = useMutation({
+    mutationFn: ({ postId, liked }: { postId: string; liked: boolean }) => socialRequest<void>(`/social/posts/${encodeURIComponent(postId)}/like`, session.token, { method: liked ? 'DELETE' : 'POST' }),
+    onMutate: async ({ postId, liked }) => {
+      await client.cancelQueries({ queryKey: [...FEED_KEY, session.userId] })
+      const previous = client.getQueryData<typeof feed.data>([...FEED_KEY, session.userId])
+      client.setQueryData<typeof feed.data>([...FEED_KEY, session.userId], (current) => current && ({ ...current, pages: current.pages.map((page) => page.map((post) => post.id === postId ? { ...post, likeCount: Math.max(0, post.likeCount + (liked ? -1 : 1)) } : post)) }))
+      const next = liked ? likedIds.filter((id) => id !== postId) : [...likedIds, postId]
+      setLikedIds(next)
+      try { localStorage.setItem(`abstraction-liked-posts-${session.userId}`, JSON.stringify(next)) } catch { /* This preference is optional. */ }
+      return { previous, previousLiked: likedIds }
+    },
+    onError: (_error, _variables, context) => {
+      if (context?.previous) client.setQueryData([...FEED_KEY, session.userId], context.previous)
+      if (context?.previousLiked) {
+        setLikedIds(context.previousLiked)
+        try { localStorage.setItem(`abstraction-liked-posts-${session.userId}`, JSON.stringify(context.previousLiked)) } catch { /* This preference is optional. */ }
+      }
+    },
+  })
+  const friendsById = new Map((friends.data ?? []).map((friend) => [friend.userId, friend]))
+  const posts = feed.data?.pages.flat() ?? []
+  const submitPost = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const text = content.trim()
+    if (text) publish.mutate(text)
+  }
+
+  return <section className="timeline-page">
+    <div className="timeline-heading"><div><p className="section-label">KẾT NỐI CÙNG BẠN BÈ</p><h1 className="page-title">Bản tin <em>hôm nay.</em></h1><p className="route-subtitle">Chia sẻ điều đang nghĩ và cập nhật từ những người bạn kết nối.</p></div><span className="timeline-live"><i/> ĐANG HOẠT ĐỘNG</span></div>
+    <form className="post-composer" onSubmit={submitPost}><img className="post-avatar" src={SELF_AVATAR} alt=""/><div className="composer-main"><label htmlFor="feed-post-content">Chia sẻ một điều với bạn bè</label><textarea id="feed-post-content" maxLength={2000} placeholder="Bạn đang nghĩ gì?" value={content} onChange={(event) => setContent(event.target.value)}/><div className="composer-footer"><span>{content.length}/2000</span><button type="submit" disabled={!content.trim() || publish.isPending}>{publish.isPending ? 'Đang đăng…' : <><FiSend/> Đăng bài</>}</button></div>{publish.isError && <p className="timeline-error" role="alert">{publish.error.message}</p>}</div></form>
+    <div className="timeline-toolbar"><div><span className="section-label">DÒNG THỜI GIAN</span><h2>Bài viết mới nhất</h2></div><span>{posts.length} bài đã tải</span></div>
+    {feed.isPending && <div className="timeline-state"><span className="loading-ring"/><p>Đang tải bản tin…</p></div>}
+    {feed.isError && <div className="timeline-message"><b>Không tải được bản tin</b><p>{feed.error.message}</p><button onClick={() => void feed.refetch()}>Thử lại</button></div>}
+    {!feed.isPending && !feed.isError && posts.length === 0 && <EmptyState title="Bản tin còn yên ắng" detail={friends.data?.length ? 'Hãy đăng bài đầu tiên để bắt đầu cuộc trò chuyện.' : 'Kết nối với bạn bè để xem bài viết của mọi người tại đây.'}/>}
+    <div className="timeline-list">{posts.map((post) => {
+      const author = post.authorId === session.userId ? { fullName: session.name, userName: session.userName } : friendsById.get(post.authorId)
+      return <article className="timeline-post" key={post.id}>
+        <div className="timeline-post-head"><div className="timeline-author-avatar">{(author?.fullName || author?.userName || 'M').trim().slice(0, 1).toLocaleUpperCase('vi')}</div><div className="timeline-author"><b>{author?.fullName || author?.userName || 'Thành viên'}</b><span>@{author?.userName || 'ban-be'} · {formatRelativeDate(post.createdDate)}</span></div>{post.authorId === session.userId && <button className="timeline-delete" type="button" aria-label="Xóa bài viết" title="Xóa bài viết" disabled={remove.isPending} onClick={() => remove.mutate(post.id)}><FiTrash2/></button>}</div>
+        <p className="timeline-post-content">{post.content}</p>
+        <div className="timeline-stats"><span>{post.likeCount} lượt thích</span><span>{post.commentCount} bình luận</span></div>
+        <div className="timeline-actions"><button type="button" className={likedIds.includes(post.id) ? 'is-liked' : ''} aria-pressed={likedIds.includes(post.id)} disabled={toggleLike.isPending} onClick={() => toggleLike.mutate({ postId: post.id, liked: likedIds.includes(post.id) })}><FiHeart/>{likedIds.includes(post.id) ? 'Đã thích' : 'Thích'}</button><FeedComments post={post} session={session} friends={friends.data ?? []}/></div>
+        {remove.isError && remove.variables === post.id && <p className="timeline-error" role="alert">{remove.error.message}</p>}
+      </article>
+    })}</div>
+    {feed.hasNextPage && <button className="timeline-load-more" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>{feed.isFetchingNextPage ? 'Đang tải…' : 'Xem bài viết cũ hơn'}</button>}
+  </section>
+}
+
+function FeedComments({ post, session, friends }: { post: FeedPost; session: AuthSession; friends: FeedFriend[] }) {
+  const client = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [content, setContent] = useState('')
+  const comments = useQuery({ queryKey: ['social', 'comments', post.id], queryFn: () => socialRequest<FeedComment[]>(`/social/posts/${encodeURIComponent(post.id)}/comments`, session.token), enabled: open, staleTime: 30_000 })
+  const addComment = useMutation({
+    mutationFn: (text: string) => socialRequest<FeedComment>(`/social/posts/${encodeURIComponent(post.id)}/comments`, session.token, { method: 'POST', body: JSON.stringify({ content: text }) }),
+    onSuccess: () => { setContent(''); void client.invalidateQueries({ queryKey: ['social', 'comments', post.id] }); void client.invalidateQueries({ queryKey: [...FEED_KEY, session.userId] }) },
+  })
+  return <div className="timeline-comment-area"><button type="button" className="timeline-comment-toggle" aria-expanded={open} onClick={() => setOpen((value) => !value)}><FiMessageCircle/>{open ? 'Ẩn bình luận' : `Bình luận (${post.commentCount})`}</button>{open && <div className="timeline-comments">
+    {comments.isPending && <p className="timeline-muted">Đang tải bình luận…</p>}{comments.isError && <p className="timeline-error" role="alert">{comments.error.message}</p>}
+    {comments.data?.map((comment) => { const author = comment.authorId === session.userId ? session.name : friends.find((friend) => friend.userId === comment.authorId)?.fullName || 'Thành viên'; return <div className="timeline-comment" key={comment.id}><div className="timeline-comment-avatar">{author.slice(0, 1).toLocaleUpperCase('vi')}</div><div><b>{author}</b><p>{comment.content}</p><small>{formatRelativeDate(comment.createdDate)}</small></div></div> })}
+    <form className="timeline-comment-form" onSubmit={(event) => { event.preventDefault(); const text = content.trim(); if (text) addComment.mutate(text) }}><input aria-label="Viết bình luận" maxLength={1000} placeholder="Viết bình luận…" value={content} onChange={(event) => setContent(event.target.value)}/><button type="submit" disabled={!content.trim() || addComment.isPending} aria-label="Gửi bình luận"><FiSend/></button></form>{addComment.isError && <p className="timeline-error" role="alert">{addComment.error.message}</p>}
+  </div>}</div>
+}
+
+function formatRelativeDate(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'vừa xong'
+  const minutes = Math.max(0, Math.floor((Date.now() - date.getTime()) / 60_000))
+  if (minutes < 1) return 'vừa xong'
+  if (minutes < 60) return `${minutes} phút trước`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} giờ trước`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days} ngày trước`
+  return new Intl.DateTimeFormat('vi-VN', { day: 'numeric', month: 'short' }).format(date)
 }
 
 function PinMasonry({ pins }: { pins: Pin[] }) {
@@ -157,6 +408,7 @@ function SearchPage() {
 function PinDetailPage() {
   const { pinId } = useParams()
   const { pins, changePins } = useSocial()
+  const session = useAuth()
   const [comment, setComment] = useState('')
   const pin = pins.find((item) => item.id === pinId)
   if (!pin) return <EmptyState title="Không tìm thấy pin" detail="Pin này có thể đã được gỡ khỏi bảng tin."/>
@@ -164,22 +416,23 @@ function PinDetailPage() {
     event.preventDefault()
     const text = comment.trim()
     if (!text) return
-    const nextComment: PinComment = { id: crypto.randomUUID(), author: SELF_NAME, text, createdAt: 'Vừa xong' }
+    const nextComment: PinComment = { id: crypto.randomUUID(), author: session.name, text, createdAt: 'Vừa xong' }
     changePins((current) => current.map((item) => item.id === pin.id ? { ...item, comments: [...item.comments, nextComment] } : item))
     setComment('')
   }
   return <section className="detail-page"><Link className="back-link" to="/"><FiArrowLeft/> Quay về bảng tin</Link><article className="detail-card">
     <div className="detail-image-wrap"><img src={pin.image} alt={pin.title}/><div className="detail-image-actions"><SaveButton pin={pin} label/><button aria-label="Chia sẻ pin" onClick={() => navigator.clipboard?.writeText(window.location.href)}><FiSend/></button></div></div>
-    <div className="detail-info"><div className="detail-topline"><span className="pin-category-tag static-tag">{pin.category}</span><LikeButton pin={pin}/></div><h1>{pin.title}</h1><p className="detail-description">{pin.description}</p><Link className="detail-creator" to={`/profile/${pin.creatorHandle}`}><img src={pin.avatar} alt=""/><span><b>{pin.creator}</b><small>@{pin.creatorHandle}</small></span><FiArrowUpRight/></Link><div className="detail-divider"/><div className="comments-heading"><h2>Ý kiến hay <span>{pin.comments.length}</span></h2><button aria-label="Tùy chọn bình luận"><FiGrid/></button></div><div className="comment-list">{pin.comments.length ? pin.comments.map((item) => <div className="comment-item" key={item.id}><img src={item.author === SELF_NAME ? SELF_AVATAR : 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=100&h=100&q=80'} alt=""/><div><p><b>{item.author}</b> {item.text}</p><small>{item.createdAt}</small></div></div>) : <p className="no-comments">Chưa có bình luận. Hãy là người đầu tiên chia sẻ cảm nhận.</p>}</div><form className="comment-form" onSubmit={addComment}><img src={SELF_AVATAR} alt=""/><input aria-label="Viết bình luận" placeholder="Thêm một bình luận..." value={comment} onChange={(event) => setComment(event.target.value)}/><button type="submit" aria-label="Gửi bình luận" disabled={!comment.trim()}><FiArrowUpRight/></button></form></div>
+    <div className="detail-info"><div className="detail-topline"><span className="pin-category-tag static-tag">{pin.category}</span><LikeButton pin={pin}/></div><h1>{pin.title}</h1><p className="detail-description">{pin.description}</p><Link className="detail-creator" to={`/profile/${pin.creatorHandle}`}><img src={pin.avatar} alt=""/><span><b>{pin.creator}</b><small>@{pin.creatorHandle}</small></span><FiArrowUpRight/></Link><div className="detail-divider"/><div className="comments-heading"><h2>Ý kiến hay <span>{pin.comments.length}</span></h2><button aria-label="Tùy chọn bình luận"><FiGrid/></button></div><div className="comment-list">{pin.comments.length ? pin.comments.map((item) => <div className="comment-item" key={item.id}><img src={item.author === session.name ? SELF_AVATAR : 'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=100&h=100&q=80'} alt=""/><div><p><b>{item.author}</b> {item.text}</p><small>{item.createdAt}</small></div></div>) : <p className="no-comments">Chưa có bình luận. Hãy là người đầu tiên chia sẻ cảm nhận.</p>}</div><form className="comment-form" onSubmit={addComment}><img src={SELF_AVATAR} alt=""/><input aria-label="Viết bình luận" placeholder="Thêm một bình luận..." value={comment} onChange={(event) => setComment(event.target.value)}/><button type="submit" aria-label="Gửi bình luận" disabled={!comment.trim()}><FiArrowUpRight/></button></form></div>
   </article></section>
 }
 
 function ProfilePage() {
-  const { handle = SELF_HANDLE } = useParams()
+  const session = useAuth()
+  const { handle = session.userName } = useParams()
   const { pins } = useSocial()
-  const isSelf = handle === SELF_HANDLE
+  const isSelf = handle === session.userName
   const profilePins = pins.filter((pin) => pin.creatorHandle === handle)
-  return <section className="profile-page"><div className="profile-cover"><div className="profile-cover-grid"/><span className="profile-cover-badge">VISUAL JOURNAL / 2025</span></div><div className="profile-header"><img className="profile-avatar" src={isSelf ? SELF_AVATAR : profilePins[0]?.avatar || SELF_AVATAR} alt=""/><div className="profile-intro"><span className="section-label">NGƯỜI SÁNG TẠO</span><h1>{isSelf ? SELF_NAME : profilePins[0]?.creator || handle}</h1><p>@{handle} · Hà Nội, Việt Nam</p><span>Thu thập những điều nhỏ xinh, màu sắc và không gian sống có chủ đích.</span></div><Button variant="outline" className="profile-follow" onClick={(event) => { event.currentTarget.classList.toggle('following'); event.currentTarget.textContent = event.currentTarget.classList.contains('following') ? 'Đang theo dõi' : 'Theo dõi' }}>{isSelf ? 'Chỉnh sửa hồ sơ' : 'Theo dõi'}</Button></div><div className="profile-stats"><span><b>{profilePins.length}</b> pin</span><span><b>1.2k</b> người theo dõi</span><span><b>248</b> đang theo dõi</span></div><div className="profile-tabs"><button className="active">Đã tạo</button><NavLink to="/boards">Bộ sưu tập</NavLink></div>{profilePins.length ? <PinMasonry pins={profilePins}/> : <EmptyState title="Bảng của bạn đang chờ ý tưởng" detail="Tạo pin đầu tiên để bắt đầu bộ sưu tập." action={<Link className="primary-link" to="/create"><FiPlus/> Tạo pin</Link>}/>}</section>
+  return <section className="profile-page"><div className="profile-cover"><div className="profile-cover-grid"/><span className="profile-cover-badge">VISUAL JOURNAL / 2025</span></div><div className="profile-header"><img className="profile-avatar" src={isSelf ? SELF_AVATAR : profilePins[0]?.avatar || SELF_AVATAR} alt=""/><div className="profile-intro"><span className="section-label">NGƯỜI SÁNG TẠO</span><h1>{isSelf ? session.name : profilePins[0]?.creator || handle}</h1><p>@{handle} · Hà Nội, Việt Nam</p><span>Thu thập những điều nhỏ xinh, màu sắc và không gian sống có chủ đích.</span></div><Button variant="outline" className="profile-follow" onClick={(event) => { event.currentTarget.classList.toggle('following'); event.currentTarget.textContent = event.currentTarget.classList.contains('following') ? 'Đang theo dõi' : 'Theo dõi' }}>{isSelf ? 'Chỉnh sửa hồ sơ' : 'Theo dõi'}</Button></div><div className="profile-stats"><span><b>{profilePins.length}</b> pin</span><span><b>1.2k</b> người theo dõi</span><span><b>248</b> đang theo dõi</span></div><div className="profile-tabs"><button className="active">Đã tạo</button><NavLink to="/boards">Bộ sưu tập</NavLink></div>{profilePins.length ? <PinMasonry pins={profilePins}/> : <EmptyState title="Bảng của bạn đang chờ ý tưởng" detail="Tạo pin đầu tiên để bắt đầu bộ sưu tập." action={<Link className="primary-link" to="/create"><FiPlus/> Tạo pin</Link>}/>}</section>
 }
 
 function BoardsPage() {
@@ -211,6 +464,7 @@ function BoardPage() {
 }
 
 function CreatePinPage() {
+  const session = useAuth()
   const { boards, changePins } = useSocial()
   const navigate = useNavigate()
   const [image, setImage] = useState('')
@@ -223,7 +477,7 @@ function CreatePinPage() {
   const mutation = useMutation({ mutationFn: async () => {
     if (!image) throw new Error('Hãy chọn một ảnh để đăng.')
     if (!title.trim()) throw new Error('Hãy đặt tiêu đề cho pin.')
-    const pin: Pin = { id: crypto.randomUUID(), image, title: title.trim(), description: description.trim(), creator: SELF_NAME, creatorHandle: SELF_HANDLE, avatar: SELF_AVATAR, category, boardId, likes: 0, isSaved: false, comments: [], createdAt: 'Vừa xong' }
+    const pin: Pin = { id: crypto.randomUUID(), image, title: title.trim(), description: description.trim(), creator: session.name, creatorHandle: session.userName, avatar: SELF_AVATAR, category, boardId, likes: 0, isSaved: false, comments: [], createdAt: 'Vừa xong' }
     changePins((current) => [pin, ...current])
     return pin
   }, onSuccess: (pin) => navigate(`/pin/${pin.id}`), onError: (cause) => setError(cause instanceof Error ? cause.message : 'Không thể tạo pin.') })
