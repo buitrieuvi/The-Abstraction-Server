@@ -42,6 +42,38 @@ public class ProductService(ApplicationDbContext context) : IProductService
         return true;
     }
 
+    public async Task<bool> DeleteVariantAsync(string productId, string variantId, CancellationToken cancellationToken)
+    {
+        var product = await context.Products.Include(x => x.Variants).FirstOrDefaultAsync(x => x.Id == productId, cancellationToken);
+        if (product is null) return false;
+        var variant = product.Variants.FirstOrDefault(x => x.Id == variantId);
+        if (variant is null) return false;
+        if (product.Variants.Count == 1)
+            context.Products.Remove(product);
+        else
+        {
+            context.ProductVariants.Remove(variant);
+            var remaining = product.Variants.Where(x => x.Id != variantId).OrderBy(x => x.SortOrder).ToList();
+            for (var i = 0; i < remaining.Count; i++) remaining[i].SortOrder = i;
+        }
+        await context.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<ProductResponseDTO> SortVariantsAsync(string productId, IReadOnlyList<string> variantIds, CancellationToken cancellationToken)
+    {
+        var product = await context.Products.Include(x => x.Variants).Include(x => x.Category).FirstOrDefaultAsync(x => x.Id == productId, cancellationToken)
+            ?? throw new NotFoundException("Product not found");
+        if (variantIds is null || variantIds.Count != product.Variants.Count || variantIds.Distinct(StringComparer.Ordinal).Count() != product.Variants.Count ||
+            !variantIds.ToHashSet(StringComparer.Ordinal).SetEquals(product.Variants.Select(x => x.Id)))
+            throw new BadRequestException("VariantIds must contain every product variant exactly once");
+        var variantsById = product.Variants.ToDictionary(x => x.Id, StringComparer.Ordinal);
+        for (var i = 0; i < variantIds.Count; i++) variantsById[variantIds[i]].SortOrder = i;
+        product.ModifiedDate = DateTime.UtcNow;
+        await context.SaveChangesAsync(cancellationToken);
+        return ToResponse(product);
+    }
+
     public async Task<ProductResponseDTO> GetAsync(string id, CancellationToken cancellationToken)
     {
         var product = await context.Products.AsNoTracking().Include(x => x.Variants).Include(x => x.Category).FirstOrDefaultAsync(x => x.Id == id, cancellationToken)
@@ -56,6 +88,7 @@ public class ProductService(ApplicationDbContext context) : IProductService
     {
         if (string.IsNullOrWhiteSpace(request.Name)) throw new BadRequestException("Product name is required");
         if (string.IsNullOrWhiteSpace(request.CategoryId)) throw new BadRequestException("CategoryId is required");
+        if (request.Variants is null || request.Variants.Count == 0) throw new BadRequestException("Product must have at least one SKU");
     }
 
     private async Task ValidateSkusAsync(ProductWriteRequest request, string? productId, CancellationToken cancellationToken)
@@ -81,7 +114,7 @@ public class ProductService(ApplicationDbContext context) : IProductService
         product.Category = category;
         product.Variants.Clear();
         foreach (var variant in request.Variants)
-            product.Variants.Add(new ProductVariant { Sku = variant.Sku.Trim(), Price = variant.Price, Stock = variant.Stock, DynamicAttributes = JsonSerializer.Serialize(variant.Attributes) });
+            product.Variants.Add(new ProductVariant { Sku = variant.Sku.Trim(), Price = variant.Price, Stock = variant.Stock, SortOrder = product.Variants.Count, DynamicAttributes = JsonSerializer.Serialize(variant.Attributes) });
     }
 
     private static ProductResponseDTO ToResponse(Product product) => new()
@@ -89,7 +122,7 @@ public class ProductService(ApplicationDbContext context) : IProductService
         Id = product.Id, Name = product.Name, Description = product.Description,
         CategoryId = product.CategoryId, CategoryName = product.Category?.Name ?? string.Empty,
         CreatedDate = product.CreatedDate, ModifiedDate = product.ModifiedDate,
-        Variants = product.Variants.Select(v => new ProductVariantResponseDTO { Id = v.Id, Sku = v.Sku, Price = v.Price, Stock = v.Stock, Attributes = DeserializeAttributes(v.DynamicAttributes) }).ToList()
+        Variants = product.Variants.OrderBy(v => v.SortOrder).Select(v => new ProductVariantResponseDTO { Id = v.Id, Sku = v.Sku, Price = v.Price, Stock = v.Stock, SortOrder = v.SortOrder, Attributes = DeserializeAttributes(v.DynamicAttributes) }).ToList()
     };
 
     private static Dictionary<string, JsonElement> DeserializeAttributes(string json)

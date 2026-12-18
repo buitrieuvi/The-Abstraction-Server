@@ -7,6 +7,8 @@ public interface IProductService
     Task<ProductResponseDTO> CreateAsync(ProductWriteRequest request, CancellationToken cancellationToken);
     Task<ProductResponseDTO> UpdateAsync(string id, ProductWriteRequest request, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(string id, CancellationToken cancellationToken);
+    Task<bool> DeleteVariantAsync(string productId, string variantId, CancellationToken cancellationToken);
+    Task<ProductResponseDTO> SortVariantsAsync(string productId, IReadOnlyList<string> variantIds, CancellationToken cancellationToken);
     Task<ProductResponseDTO> GetAsync(string id, CancellationToken cancellationToken);
     Task<IReadOnlyList<ProductResponseDTO>> GetAllAsync(CancellationToken cancellationToken);
 }

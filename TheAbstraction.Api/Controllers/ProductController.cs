@@ -45,4 +45,24 @@ public class ProductController(IMediator mediator) : ControllerBase
         var deleted = await mediator.Send(new DeleteProductCommand(id), cancellationToken);
         return deleted ? NoContent() : NotFound();
     }
+
+    [HttpDelete("{productId}/variants/{variantId}")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> DeleteVariant(string productId, string variantId, CancellationToken cancellationToken)
+    {
+        var deleted = await mediator.Send(new DeleteProductVariantCommand(productId, variantId), cancellationToken);
+        return deleted ? NoContent() : NotFound();
+    }
+
+    [HttpPut("{id}/variants/order")]
+    [Authorize]
+    [ProducesResponseType(typeof(ProductResponseDTO), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SortVariants(string id, [FromBody] SortProductVariantsRequest request, CancellationToken cancellationToken) =>
+        Ok(await mediator.Send(new SortProductVariantsCommand(id, request.VariantIds), cancellationToken));
+}
+
+public class SortProductVariantsRequest
+{
+    public List<string> VariantIds { get; set; } = [];
 }

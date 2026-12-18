@@ -1,0 +1,81 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using TheAbstraction.Application.DTOs.Social;
+using TheAbstraction.Infrastructure.Services;
+
+namespace TheAbstraction.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/v1/social")]
+public class SocialController(SocialService social) : ControllerBase
+{
+    private string CurrentUserId => User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? User.FindFirstValue("UserId")
+        ?? throw new UnauthorizedAccessException("User ID claim is missing");
+
+    [HttpGet("feed")]
+    public async Task<IActionResult> Feed([FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default)
+    {
+        if (page < 1 || pageSize is < 1 or > 100) return BadRequest(new { error = "page must be positive and pageSize must be between 1 and 100" });
+        return Ok(await social.GetFeedAsync(CurrentUserId, page, pageSize, ct));
+    }
+
+    [HttpPost("posts")]
+    public async Task<IActionResult> CreatePost([FromBody] CreatePostRequest request, CancellationToken ct) =>
+        Ok(await social.CreatePostAsync(CurrentUserId, request.Content, ct));
+
+    [HttpDelete("posts/{postId}")]
+    public async Task<IActionResult> DeletePost(string postId, CancellationToken ct) =>
+        await social.DeletePostAsync(CurrentUserId, postId, ct) ? NoContent() : NotFound();
+
+    [HttpGet("posts/{postId}/comments")]
+    public async Task<IActionResult> GetComments(string postId, CancellationToken ct) => Ok(await social.GetCommentsAsync(postId, ct));
+
+    [HttpPost("posts/{postId}/comments")]
+    public async Task<IActionResult> CreateComment(string postId, [FromBody] CreateCommentRequest request, CancellationToken ct) =>
+        Ok(await social.CreateCommentAsync(CurrentUserId, postId, request.Content, ct));
+
+    [HttpDelete("comments/{commentId}")]
+    public async Task<IActionResult> DeleteComment(string commentId, CancellationToken ct) =>
+        await social.DeleteCommentAsync(CurrentUserId, commentId, ct) ? NoContent() : NotFound();
+
+    [HttpPost("posts/{postId}/like")]
+    public async Task<IActionResult> Like(string postId, CancellationToken ct)
+    {
+        await social.SetLikeAsync(CurrentUserId, postId, true, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("posts/{postId}/like")]
+    public async Task<IActionResult> Unlike(string postId, CancellationToken ct)
+    {
+        await social.SetLikeAsync(CurrentUserId, postId, false, ct);
+        return NoContent();
+    }
+
+    [HttpGet("friends")]
+    public async Task<IActionResult> Friends(CancellationToken ct) => Ok(await social.GetFriendsAsync(CurrentUserId, ct));
+
+    [HttpGet("friends/requests")]
+    public async Task<IActionResult> FriendRequests(CancellationToken ct) => Ok(await social.GetFriendRequestsAsync(CurrentUserId, ct));
+
+    [HttpPost("friends/{userId}/requests")]
+    public async Task<IActionResult> SendFriendRequest(string userId, CancellationToken ct)
+    {
+        await social.SendFriendRequestAsync(CurrentUserId, userId, ct);
+        return Accepted();
+    }
+
+    [HttpPost("friends/requests/{requesterId}/accept")]
+    public async Task<IActionResult> AcceptFriendRequest(string requesterId, CancellationToken ct)
+    {
+        await social.AcceptFriendRequestAsync(CurrentUserId, requesterId, ct);
+        return NoContent();
+    }
+
+    [HttpDelete("friends/{userId}")]
+    public async Task<IActionResult> RemoveFriendship(string userId, CancellationToken ct) =>
+        await social.RemoveFriendshipAsync(CurrentUserId, userId, ct) ? NoContent() : NotFound();
+}

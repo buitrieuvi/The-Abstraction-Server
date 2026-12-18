@@ -15,5 +15,6 @@ public class ProductVariantResponseDTO
     public string Sku { get; set; } = string.Empty;
     public decimal Price { get; set; }
     public int Stock { get; set; }
+    public int SortOrder { get; set; }
     public Dictionary<string, System.Text.Json.JsonElement> Attributes { get; set; } = [];
 }

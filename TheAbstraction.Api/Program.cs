@@ -193,10 +193,21 @@ using (var scope = app.Services.CreateScope())
     await dbContext.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS Categories (Id TEXT NOT NULL CONSTRAINT PK_Categories PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, Name TEXT NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS IX_Categories_Name ON Categories (Name);
-        CREATE TABLE IF NOT EXISTS ProductVariants (Id TEXT NOT NULL CONSTRAINT PK_ProductVariants PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, ProductId TEXT NOT NULL, Sku TEXT NOT NULL, Price TEXT NOT NULL, Stock INTEGER NOT NULL, DynamicAttributes TEXT NOT NULL, CONSTRAINT FK_ProductVariants_Products_ProductId FOREIGN KEY (ProductId) REFERENCES Products (Id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS ProductVariants (Id TEXT NOT NULL CONSTRAINT PK_ProductVariants PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, ProductId TEXT NOT NULL, Sku TEXT NOT NULL, Price TEXT NOT NULL, Stock INTEGER NOT NULL, SortOrder INTEGER NOT NULL DEFAULT 0, DynamicAttributes TEXT NOT NULL, CONSTRAINT FK_ProductVariants_Products_ProductId FOREIGN KEY (ProductId) REFERENCES Products (Id) ON DELETE CASCADE);
         CREATE UNIQUE INDEX IF NOT EXISTS IX_ProductVariants_Sku ON ProductVariants (Sku);
+        CREATE TABLE IF NOT EXISTS SocialPosts (Id TEXT NOT NULL CONSTRAINT PK_SocialPosts PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, AuthorId TEXT NOT NULL, Content TEXT NOT NULL, CONSTRAINT FK_SocialPosts_AspNetUsers_AuthorId FOREIGN KEY (AuthorId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS IX_SocialPosts_CreatedDate ON SocialPosts (CreatedDate);
+        CREATE TABLE IF NOT EXISTS SocialComments (Id TEXT NOT NULL CONSTRAINT PK_SocialComments PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, PostId TEXT NOT NULL, AuthorId TEXT NOT NULL, Content TEXT NOT NULL, CONSTRAINT FK_SocialComments_SocialPosts_PostId FOREIGN KEY (PostId) REFERENCES SocialPosts (Id) ON DELETE CASCADE, CONSTRAINT FK_SocialComments_AspNetUsers_AuthorId FOREIGN KEY (AuthorId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS IX_SocialComments_PostId ON SocialComments (PostId);
+        CREATE TABLE IF NOT EXISTS SocialPostLikes (Id TEXT NOT NULL CONSTRAINT PK_SocialPostLikes PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, PostId TEXT NOT NULL, UserId TEXT NOT NULL, CONSTRAINT FK_SocialPostLikes_SocialPosts_PostId FOREIGN KEY (PostId) REFERENCES SocialPosts (Id) ON DELETE CASCADE, CONSTRAINT FK_SocialPostLikes_AspNetUsers_UserId FOREIGN KEY (UserId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE);
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_SocialPostLikes_PostId_UserId ON SocialPostLikes (PostId, UserId);
+        CREATE TABLE IF NOT EXISTS SocialFriendships (Id TEXT NOT NULL CONSTRAINT PK_SocialFriendships PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, RequesterId TEXT NOT NULL, AddresseeId TEXT NOT NULL, Status TEXT NOT NULL, CONSTRAINT FK_SocialFriendships_AspNetUsers_RequesterId FOREIGN KEY (RequesterId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE, CONSTRAINT FK_SocialFriendships_AspNetUsers_AddresseeId FOREIGN KEY (AddresseeId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE);
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_SocialFriendships_RequesterId_AddresseeId ON SocialFriendships (RequesterId, AddresseeId);
+        CREATE INDEX IF NOT EXISTS IX_SocialFriendships_AddresseeId_Status ON SocialFriendships (AddresseeId, Status);
         """);
     try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN CategoryId TEXT NOT NULL DEFAULT '';"); }
+    catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1) { }
+    try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE ProductVariants ADD COLUMN SortOrder INTEGER NOT NULL DEFAULT 0;"); }
     catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1) { }
     var hasLegacyCategory = await dbContext.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM pragma_table_info('Products') WHERE name = 'Category'").SingleAsync();
     if (hasLegacyCategory > 0)

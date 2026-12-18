@@ -50,6 +50,7 @@ namespace TheAbstraction.Infrastructure
             services.AddScoped<TheAbstraction.Application.Common.Interfaces.User.IUserProfileService, UserProfileService>();
             services.AddScoped<TheAbstraction.Application.Common.Interfaces.IProductService, TheAbstraction.Infrastructure.Services.ProductService>();
             services.AddScoped<ICategoryService, TheAbstraction.Infrastructure.Services.CategoryService>();
+            services.AddScoped<TheAbstraction.Infrastructure.Services.SocialService>();
 
             services.AddScoped(typeof(IQueryRepository<>), typeof(QueryRepository<>));
             services.AddScoped(typeof(ICommandRepository<>), typeof(CommandRepository<>));
