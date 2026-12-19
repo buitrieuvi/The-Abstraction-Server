@@ -1,5 +1,6 @@
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -40,6 +41,8 @@ var connectionString = builder.Configuration
 // ==========================================
 var key = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("Jwt:Key is missing.");
+if (Encoding.UTF8.GetByteCount(key) < 32)
+    throw new InvalidOperationException("Jwt:Key must contain at least 32 bytes.");
 
 var issuer = builder.Configuration["Jwt:Issuer"]
     ?? throw new InvalidOperationException("Jwt:Issuer is missing.");
@@ -107,6 +110,15 @@ builder.Services.AddSingleton<ITokenGenerator>(
 builder.Services.AddApplicationServices();
 
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// AddIdentity configures cookie authentication defaults. This API uses JWT,
+// so set the bearer scheme after Identity has been registered.
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+});
 
 // ==========================================
 // 7. CORS
@@ -190,6 +202,14 @@ using (var scope = app.Services.CreateScope())
         .GetRequiredService<ApplicationDbContext>();
 
     await dbContext.Database.EnsureCreatedAsync();
+    var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
+    if (await roleManager.FindByNameAsync("user") is null)
+    {
+        var roleResult = await roleManager.CreateAsync(new IdentityRole("user"));
+        if (!roleResult.Succeeded)
+            throw new InvalidOperationException($"Unable to create the default user role: {string.Join(", ", roleResult.Errors.Select(error => error.Description))}");
+    }
+
     await dbContext.Database.ExecuteSqlRawAsync("""
         CREATE TABLE IF NOT EXISTS Categories (Id TEXT NOT NULL CONSTRAINT PK_Categories PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, Name TEXT NOT NULL);
         CREATE UNIQUE INDEX IF NOT EXISTS IX_Categories_Name ON Categories (Name);
@@ -224,6 +244,8 @@ using (var scope = app.Services.CreateScope())
             UPDATE Products SET CategoryId = (SELECT c.Id FROM Categories c WHERE c.Name = Products.Category)
             WHERE CategoryId = '';
             """);
+        await dbContext.Database.ExecuteSqlRawAsync("DROP INDEX IF EXISTS IX_Products_Category;");
+        await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products DROP COLUMN Category;");
     }
     var hasLegacyPriceAndStock = await dbContext.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM pragma_table_info('Products') WHERE name IN ('Price', 'Stock')").SingleAsync();
     if (hasLegacyPriceAndStock == 2)
@@ -233,6 +255,8 @@ using (var scope = app.Services.CreateScope())
             SELECT lower(hex(randomblob(16))), CreatedDate, ModifiedDate, Id, 'LEGACY-' || Id, Price, Stock, {0} FROM Products p
             WHERE NOT EXISTS (SELECT 1 FROM ProductVariants v WHERE v.ProductId = p.Id);
             """, "{}");
+        await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products DROP COLUMN Price;");
+        await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products DROP COLUMN Stock;");
     }
     var hasProductDynamicAttributes = await dbContext.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM pragma_table_info('Products') WHERE name = 'DynamicAttributes'").SingleAsync();
     if (hasProductDynamicAttributes > 0)

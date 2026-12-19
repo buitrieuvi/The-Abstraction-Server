@@ -19,7 +19,7 @@ async function api<T>(baseUrl: string, path: string, token: string, init: Reques
   })
   if (!response.ok) {
     const result = await response.json().catch(() => null)
-    throw new Error(result?.message || result?.title || result?.detail || `Yêu cầu thất bại (${response.status}).`)
+    throw new Error(result?.message || result?.title || result?.detail || result?.error || `Yêu cầu thất bại (${response.status}).`)
   }
   if (response.status === 204) return undefined as T
   return response.json() as Promise<T>

@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TheAbstraction.Application.Commands.Role;
 using TheAbstraction.Application.DTOs.Role;
@@ -8,6 +9,7 @@ namespace TheAbstraction.Api.Controllers;
 
 [Route("api/v1/roles")]
 [ApiController]
+[Authorize(Roles = "admin,Administrator")]
 public class RoleController(IMediator mediator) : ControllerBase
 {
     [HttpPost]
