@@ -19,9 +19,9 @@ namespace TheAbstraction.Infrastructure
         public static IServiceCollection AddInfrastructure(this IServiceCollection services,
             IConfiguration configuration)
         {
-            services.AddDbContext<ApplicationDbContext>(options => options.UseSqlServer(configuration.GetConnectionString("DefaultConnection"),
-                b => b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName)
-            ));
+            services.AddDbContext<ApplicationDbContext>(options => options.UseSqlite(
+                configuration.GetConnectionString("DefaultConnection"),
+                b => b.MigrationsAssembly(typeof(ApplicationDbContext).Assembly.FullName)));
 
             services.AddIdentity<ApplicationUser, IdentityRole>()
             .AddEntityFrameworkStores<ApplicationDbContext>()
@@ -47,6 +47,10 @@ namespace TheAbstraction.Infrastructure
             });
 
             services.AddScoped<IIdentityService, IdentityService>();
+            services.AddScoped<TheAbstraction.Application.Common.Interfaces.User.IUserProfileService, UserProfileService>();
+            services.AddScoped<TheAbstraction.Application.Common.Interfaces.IProductService, TheAbstraction.Infrastructure.Services.ProductService>();
+            services.AddScoped<ICategoryService, TheAbstraction.Infrastructure.Services.CategoryService>();
+            services.AddScoped<TheAbstraction.Infrastructure.Services.SocialService>();
 
             services.AddScoped(typeof(IQueryRepository<>), typeof(QueryRepository<>));
             services.AddScoped(typeof(ICommandRepository<>), typeof(CommandRepository<>));

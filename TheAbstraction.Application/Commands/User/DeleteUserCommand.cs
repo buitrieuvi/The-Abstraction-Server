@@ -34,7 +34,9 @@ namespace TheAbstraction.Application.Commands.User
             var rolesJWT = await _identityService.GetUserRolesAsync(userIdJWT);
 
 
-            if (userIdJWT == request.UserId || rolesJWT.Any(role => string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase)))
+            if (userIdJWT == request.UserId || rolesJWT.Any(role =>
+                string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(role, "Administrator", StringComparison.OrdinalIgnoreCase)))
             {
                 var result = await _identityService.DeleteUserAsync(request.UserId);
                 return result ? 1 : 0;

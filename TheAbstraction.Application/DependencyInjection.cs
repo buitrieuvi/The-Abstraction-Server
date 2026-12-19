@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -12,11 +11,9 @@ namespace TheAbstraction.Application
     {
         public static IServiceCollection AddApplicationServices(this IServiceCollection services)
         {
-            services.AddAutoMapper(Assembly.GetExecutingAssembly());
-
             services.AddMediatR(ctg =>
             {
-                ctg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly());
+                ctg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly);
             });
 
             return services;

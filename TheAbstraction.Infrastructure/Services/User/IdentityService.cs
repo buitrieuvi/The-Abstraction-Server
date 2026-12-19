@@ -1,6 +1,5 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using MongoDB.Bson;
 using TheAbstraction.Application.Common.Exceptions;
 using TheAbstraction.Application.Common.Interfaces.Auth;
 using TheAbstraction.Infrastructure.Identity;
@@ -15,6 +14,7 @@ namespace TheAbstraction.Infrastructure.Services.User
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly SignInManager<ApplicationUser> _signInManager;
         private readonly RoleManager<IdentityRole> _roleManager;
+
 
         public IdentityService(UserManager<ApplicationUser> userManager, SignInManager<ApplicationUser> signInManager, RoleManager<IdentityRole> roleManager)
         {
@@ -33,7 +33,7 @@ namespace TheAbstraction.Infrastructure.Services.User
         public async Task<bool> CreateRoleAsync(string roleName)
         {
             var newRole = new IdentityRole(roleName);
-            newRole.Id = ObjectId.GenerateNewId().ToString();
+            newRole.Id = Guid.NewGuid().ToString();
             var result = await _roleManager.CreateAsync(newRole);
             if (!result.Succeeded)
             {
@@ -48,7 +48,7 @@ namespace TheAbstraction.Infrastructure.Services.User
         {
             var user = new ApplicationUser()
             {
-                Id = ObjectId.GenerateNewId().ToString(),
+                Id = Guid.NewGuid().ToString(),
                 FullName = fullName,
                 UserName = userName,
                 Email = email
@@ -106,7 +106,7 @@ namespace TheAbstraction.Infrastructure.Services.User
                 x.Email
             }).ToListAsync();
 
-            return users.Select(user => (user.Id, user.FullName, user.UserName, user.Email)).ToList();
+            return users.Select(user => (user.Id, user.FullName, user.UserName ?? string.Empty, user.Email ?? string.Empty)).ToList();
         }
 
         public async Task<List<(string id, string userName, string email, IList<string> roles)>> GetAllUsersDetailsAsync()
@@ -136,21 +136,21 @@ namespace TheAbstraction.Infrastructure.Services.User
                 x.Name
             }).ToListAsync();
 
-            return roles.Select(role => (role.Id, role.Name)).ToList();
+            return roles.Select(role => (role.Id, role.Name ?? string.Empty)).ToList();
         }
 
         public async Task<(string userId, string fullName, string UserName, string email, IList<string> roles)> GetUserDetailsAsync(string userId)
         {
             var user = await _userManager.Users.FirstOrDefaultAsync(x => x.Id == userId) ?? throw new NotFoundException("User not found");
             var roles = await _userManager.GetRolesAsync(user);
-            return (user.Id, user.FullName, user.UserName, user.Email, roles);
+            return (user.Id, user.FullName, user.UserName ?? string.Empty, user.Email ?? string.Empty, roles);
         }
 
         public async Task<(string userId, string fullName, string UserName, string email, IList<string> roles)> GetUserDetailsByUserNameAsync(string userName)
         {
             var user = await _userManager.Users.FirstOrDefaultAsync(x => x.UserName == userName) ?? throw new NotFoundException("User not found");
             var roles = await _userManager.GetRolesAsync(user);
-            return (user.Id, user.FullName, user.UserName, user.Email, roles);
+            return (user.Id, user.FullName, user.UserName ?? string.Empty, user.Email ?? string.Empty, roles);
         }
 
         public async Task<string> GetUserIdAsync(string userName)
@@ -162,7 +162,7 @@ namespace TheAbstraction.Infrastructure.Services.User
         public async Task<string> GetUserNameAsync(string userId)
         {
             var user = await _userManager.Users.FirstOrDefaultAsync(x => x.Id == userId) ?? throw new NotFoundException("User not found");
-            return await _userManager.GetUserNameAsync(user);
+            return await _userManager.GetUserNameAsync(user) ?? throw new NotFoundException("User name not found");
         }
 
         public async Task<List<string>> GetUserRolesAsync(string userId)
@@ -202,7 +202,7 @@ namespace TheAbstraction.Infrastructure.Services.User
         public async Task<(string id, string roleName)> GetRoleByIdAsync(string id)
         {
             var role = await _roleManager.FindByIdAsync(id) ?? throw new NotFoundException("Role not found");
-            return (role.Id, role.Name);
+            return (role.Id, role.Name ?? string.Empty);
         }
 
         public async Task<bool> UpdateRole(string id, string roleName)

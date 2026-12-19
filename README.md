@@ -1,16 +1,19 @@
 # The Abstraction Server
 
+This repository now contains the full application: the ASP.NET Core API and the React frontend. Open `The-Abstraction-Fullstack.sln` to work with both projects. The frontend is located in `The-Abstraction-React/the-abstraction-react`.
+
+Run the API with `dotnet run --project TheAbstraction.Api/TheAbstraction.Api.csproj`. Run the frontend with `npm install` and `npm run dev` from `The-Abstraction-React/the-abstraction-react`.
+
 Backend API xây dựng bằng ASP.NET Core 8, hiện tập trung vào đăng nhập JWT và quản lý người dùng, vai trò. Giải pháp được tổ chức thành các project API, Application, Domain, Infrastructure và UnitTests.
 
 ## Công nghệ
 
 - .NET 8 / ASP.NET Core Web API
 - ASP.NET Core Identity
-- Entity Framework Core 8 và SQL Server
+- Entity Framework Core 8 và SQLite
 - MediatR (CQRS), AutoMapper
 - JWT Bearer Authentication
 - Swagger / Swashbuckle
-- MongoDB.Driver được tham chiếu trong dự án; các endpoint nghiệp vụ MongoDB chưa được triển khai trong API hiện tại.
 - xUnit
 
 ## Kiến trúc
@@ -19,11 +22,11 @@ Backend API xây dựng bằng ASP.NET Core 8, hiện tập trung vào đăng nh
 TheAbstraction.Api             HTTP controllers, middleware, cấu hình ứng dụng
 TheAbstraction.Application     Commands, queries, DTOs, interfaces
 TheAbstraction.Domain          Entities và repository interfaces
-TheAbstraction.Infrastructure Identity, EF Core, SQL Server, repositories
+TheAbstraction.Infrastructure Identity, EF Core, SQLite, repositories
 TheAbstraction.UnitTests       Kiểm thử
 ```
 
-Luồng xử lý chính: HTTP request → Controller → MediatR command/query → dịch vụ Identity/repository → SQL Server.
+Luồng xử lý chính: HTTP request → Controller → MediatR command/query → dịch vụ Identity/repository → SQLite.
 
 ## Chức năng hiện có
 
@@ -117,7 +120,9 @@ Các thuộc tính `[Authorize]` trên controller vẫn đang bị comment. Cầ
 
 ## Chạy dự án
 
-Yêu cầu .NET 8 SDK và SQL Server/LocalDB.
+Quy ước nhánh, commit và pull request nằm trong [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
+
+Yêu cầu .NET 8 SDK. Cơ sở dữ liệu SQLite được lưu trong `TheAbstraction.Api/MyDatabase.db`.
 
 1. Cập nhật `ConnectionStrings:DefaultConnection` trong User Secrets hoặc cấu hình môi trường.
 2. Cung cấp cấu hình JWT `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience` và `Jwt:ExpiryMinutes` bằng User Secrets hoặc biến môi trường (`Jwt__Key`, `Jwt__Issuer`, `Jwt__Audience`, `Jwt__ExpiryMinutes`). Dùng khóa riêng đủ mạnh; không commit bí mật.
@@ -128,9 +133,8 @@ dotnet restore The-Abstraction-Server.sln
 dotnet run --project TheAbstraction.Api
 ```
 
-Trong môi trường Development, Swagger UI ở `/swagger`. API tự gọi EF Core `MigrateAsync()` khi khởi động nên database cần truy cập được và migration phải hiện diện.
+Trong môi trường Development, Swagger UI ở `/swagger`. API tự tạo schema SQLite từ EF Core model khi khởi động nếu database chưa tồn tại.
 
-> `Program.cs` hiện cũng đăng ký `MongoClient` và yêu cầu `MongoDatabaseSettings:ConnectionString` khi khởi động. Hãy cấu hình giá trị này nếu vẫn giữ đăng ký MongoDB; nếu không dùng MongoDB, có thể gỡ đăng ký để tránh phụ thuộc cấu hình không cần thiết.
 
 ## Kiểm thử
 
