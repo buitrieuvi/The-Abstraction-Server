@@ -267,6 +267,10 @@ using (var scope = app.Services.CreateScope())
         CREATE TABLE IF NOT EXISTS SocialMessages (Id TEXT NOT NULL CONSTRAINT PK_SocialMessages PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, SenderId TEXT NOT NULL, RecipientId TEXT NOT NULL, Content TEXT NOT NULL, ReadAt TEXT NULL, CONSTRAINT FK_SocialMessages_AspNetUsers_SenderId FOREIGN KEY (SenderId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE, CONSTRAINT FK_SocialMessages_AspNetUsers_RecipientId FOREIGN KEY (RecipientId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE);
         CREATE INDEX IF NOT EXISTS IX_SocialMessages_SenderId_RecipientId_CreatedDate ON SocialMessages (SenderId, RecipientId, CreatedDate);
         """);
+    await dbContext.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS SocialPostImages (Id TEXT NOT NULL CONSTRAINT PK_SocialPostImages PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, PostId TEXT NOT NULL, FileName TEXT NOT NULL, ContentType TEXT NOT NULL, SortOrder INTEGER NOT NULL, Data BLOB NOT NULL, CONSTRAINT FK_SocialPostImages_SocialPosts_PostId FOREIGN KEY (PostId) REFERENCES SocialPosts (Id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS IX_SocialPostImages_PostId_SortOrder ON SocialPostImages (PostId, SortOrder);
+        """);
     try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN CategoryId TEXT NOT NULL DEFAULT '';"); }
     catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1) { }
     try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN OwnerId TEXT NULL;"); }

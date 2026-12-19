@@ -6,6 +6,17 @@ public class SocialPost : BaseEntity
     public string Content { get; set; } = string.Empty;
     public List<SocialComment> Comments { get; set; } = [];
     public List<SocialPostLike> Likes { get; set; } = [];
+    public List<SocialPostImage> Images { get; set; } = [];
+}
+
+public class SocialPostImage : BaseEntity
+{
+    public string PostId { get; set; } = string.Empty;
+    public SocialPost Post { get; set; } = null!;
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = string.Empty;
+    public int SortOrder { get; set; }
+    public byte[] Data { get; set; } = [];
 }
 
 public class SocialComment : BaseEntity

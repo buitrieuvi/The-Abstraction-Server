@@ -23,8 +23,35 @@ public class SocialController(SocialService social) : ControllerBase
     }
 
     [HttpPost("posts")]
-    public async Task<IActionResult> CreatePost([FromBody] CreatePostRequest request, CancellationToken ct) =>
-        Ok(await social.CreatePostAsync(CurrentUserId, request.Content, ct));
+    [RequestSizeLimit(26 * 1024 * 1024)]
+    public async Task<IActionResult> CreatePost([FromForm] string? content, [FromForm] List<IFormFile>? images, CancellationToken ct)
+    {
+        var uploads = new List<PostImageUpload>();
+        if (images is not null)
+        {
+            foreach (var image in images)
+            {
+                await using var stream = new MemoryStream();
+                await image.CopyToAsync(stream, ct);
+                uploads.Add(new PostImageUpload(image.FileName, image.ContentType, stream.ToArray()));
+            }
+        }
+        return Ok(await social.CreatePostAsync(CurrentUserId, content ?? string.Empty, uploads, ct));
+    }
+
+    [HttpPut("posts/{postId}")]
+    public async Task<IActionResult> UpdatePost(string postId, [FromBody] UpdatePostRequest request, CancellationToken ct) =>
+        Ok(await social.UpdatePostAsync(CurrentUserId, postId, request.Content ?? string.Empty, ct));
+
+    [HttpGet("users/{userId}/posts")]
+    public async Task<IActionResult> UserPosts(string userId, CancellationToken ct) => Ok(await social.GetUserPostsAsync(CurrentUserId, userId, ct));
+
+    [HttpGet("posts/{postId}/images/{imageId}")]
+    public async Task<IActionResult> GetPostImage(string postId, string imageId, CancellationToken ct)
+    {
+        var image = await social.GetPostImageAsync(CurrentUserId, postId, imageId, ct);
+        return image is null ? NotFound() : File(image.Data, image.ContentType, image.FileName);
+    }
 
     [HttpDelete("posts/{postId}")]
     public async Task<IActionResult> DeletePost(string postId, CancellationToken ct) =>

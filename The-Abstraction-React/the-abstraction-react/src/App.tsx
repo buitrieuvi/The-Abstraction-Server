@@ -32,7 +32,7 @@ async function authRequest<T>(path: string, body: Record<string, unknown>): Prom
   return response.json() as Promise<T>
 }
 
-type FeedPost = { id: string; authorId: string; content: string; createdDate: string; likeCount: number; commentCount: number }
+type FeedPost = { id: string; authorId: string; content: string; createdDate: string; likeCount: number; commentCount: number; imageIds: string[] }
 type FeedComment = { id: string; postId: string; authorId: string; content: string; createdDate: string }
 type FeedFriend = { userId: string; userName: string; fullName: string; status: string; createdDate: string }
 
@@ -41,7 +41,7 @@ async function socialRequest<T>(path: string, token: string, init: RequestInit =
   try {
     response = await fetch(`${API}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+      headers: { Authorization: `Bearer ${token}`, ...(init.body && !(init.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
     })
   } catch {
     throw new Error(`Không kết nối được máy chủ tại ${API}. Hãy kiểm tra API đang chạy.`)
@@ -113,7 +113,27 @@ export default function App() {
   }
   if (location.pathname === '/admin/login') return <Navigate to={tokenHasAdminRole(session.token) ? '/admin' : '/'} replace/>
   if (location.pathname === '/login' || location.pathname === '/register' || location.pathname === '/forgot-password') return <Navigate to="/" replace/>
+  if (location.pathname.startsWith('/admin')) {
+    return <AuthContext.Provider value={{ ...session, signOut }}>{tokenHasAdminRole(session.token) ? <AdminShell/> : <AdminAccessDenied/>}</AuthContext.Provider>
+  }
   return <AuthContext.Provider value={{ ...session, signOut }}><SocialShell/></AuthContext.Provider>
+}
+
+function AdminShell() {
+  const session = useAuth()
+  return <div className="admin-shell">
+    <aside className="admin-sidebar">
+      <Link to="/admin" className="admin-brand"><span className="brand-symbol"><i/><i/><i/><i/></span><span>pinspace<span className="brand-dot">.</span></span></Link>
+      <p className="admin-sidebar-label">QUẢN TRỊ HỆ THỐNG</p>
+      <nav className="admin-nav"><NavLink to="/admin" end><FiSettings/>Tổng quan</NavLink><NavLink to="/admin/database"><FiDatabase/>Database</NavLink></nav>
+      <div className="admin-sidebar-bottom"><span>Đăng nhập: <b>{session.userName}</b></span><button onClick={session.signOut}><FiLogOut/> Đăng xuất</button><Link to="/">Quay lại trang người dùng</Link></div>
+    </aside>
+    <main className="admin-main"><header className="admin-topbar"><span>ADMIN CONSOLE</span><span className="admin-top-user"><i/>{session.userName}</span></header><div className="admin-content"><Routes><Route path="/admin" element={<AdminPage/>}/><Route path="/admin/database" element={<AdminDatabasePage/>}/><Route path="*" element={<Navigate to="/admin" replace/>}/></Routes></div></main>
+  </div>
+}
+
+function AdminAccessDenied() {
+  return <main className="admin-access-denied"><div><FiSettings/><h1>Quyền truy cập bị từ chối</h1><p>Khu vực này chỉ dành cho tài khoản có role admin.</p><Link to="/admin/login">Đăng nhập tài khoản admin</Link><Link to="/">Về trang người dùng</Link></div></main>
 }
 
 type AuthMode = 'login' | 'admin' | 'register' | 'forgot'
@@ -211,8 +231,6 @@ function SocialShell() {
         <NavLink to="/" end className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiHome/><span>Chợ rao vặt</span></NavLink>
         <NavLink to="/feed" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiMessageCircle/><span>Bản tin bạn bè</span></NavLink>
         <NavLink to="/friends" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiUser/><span>Bạn bè & chat</span></NavLink>
-        <NavLink to="/admin" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiSettings/><span>Quản trị</span></NavLink>
-        <NavLink to="/admin/database" className={({ isActive }) => `social-nav-link database-nav-link ${isActive ? 'active' : ''}`}><FiDatabase/><span>Database</span></NavLink>
         <NavLink to={`/profile/${session.userName}`} className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiUser/><span>Hồ sơ của tôi</span></NavLink>
       </nav>
       <div className="marketplace-side-note"><span className="section-label">GÓC CỘNG ĐỒNG</span><strong>Tìm món đồ tiếp theo, hoặc đăng bán món bạn không còn dùng.</strong><p>Sản phẩm được tải trực tiếp từ cửa hàng.</p><Link to="/products/new"><FiPlus/> Đăng tin bán đồ</Link></div>
@@ -244,6 +262,8 @@ function FeedPage() {
   const session = useAuth()
   const client = useQueryClient()
   const [content, setContent] = useState('')
+  const [images, setImages] = useState<File[]>([])
+  const [imageError, setImageError] = useState('')
   const [likedIds, setLikedIds] = useState<string[]>(() => readLocal(`abstraction-liked-posts-${session.userId}`, []))
   const friends = useQuery({ queryKey: [...FRIENDS_KEY, session.userId], queryFn: () => socialRequest<FeedFriend[]>('/social/friends', session.token), staleTime: 60_000 })
   const feed = useInfiniteQuery({
@@ -253,12 +273,13 @@ function FeedPage() {
     getNextPageParam: (lastPage, pages) => lastPage.length === 20 ? pages.length + 1 : undefined,
   })
   const publish = useMutation({
-    mutationFn: (text: string) => socialRequest<FeedPost>('/social/posts', session.token, { method: 'POST', body: JSON.stringify({ content: text }) }),
-    onSuccess: () => { setContent(''); void client.invalidateQueries({ queryKey: [...FEED_KEY, session.userId] }) },
-  })
-  const remove = useMutation({
-    mutationFn: (postId: string) => socialRequest<void>(`/social/posts/${encodeURIComponent(postId)}`, session.token, { method: 'DELETE' }),
-    onSuccess: () => void client.invalidateQueries({ queryKey: [...FEED_KEY, session.userId] }),
+    mutationFn: ({ text, files }: { text: string; files: File[] }) => {
+      const body = new FormData()
+      body.append('content', text)
+      files.forEach((file) => body.append('images', file))
+      return socialRequest<FeedPost>('/social/posts', session.token, { method: 'POST', body })
+    },
+    onSuccess: () => { setContent(''); setImages([]); setImageError(''); void client.invalidateQueries({ queryKey: [...FEED_KEY, session.userId] }) },
   })
   const toggleLike = useMutation({
     mutationFn: ({ postId, liked }: { postId: string; liked: boolean }) => socialRequest<void>(`/social/posts/${encodeURIComponent(postId)}/like`, session.token, { method: liked ? 'DELETE' : 'POST' }),
@@ -284,12 +305,12 @@ function FeedPage() {
   const submitPost = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const text = content.trim()
-    if (text) publish.mutate(text)
+    if (text || images.length) publish.mutate({ text, files: images })
   }
 
   return <section className="timeline-page">
     <div className="timeline-heading"><div><p className="section-label">KẾT NỐI CÙNG BẠN BÈ</p><h1 className="page-title">Bản tin <em>hôm nay.</em></h1><p className="route-subtitle">Chia sẻ điều đang nghĩ và cập nhật từ những người bạn kết nối.</p></div><span className="timeline-live"><i/> ĐANG HOẠT ĐỘNG</span></div>
-    <form className="post-composer" onSubmit={submitPost}><img className="post-avatar" src={SELF_AVATAR} alt=""/><div className="composer-main"><label htmlFor="feed-post-content">Chia sẻ một điều với bạn bè</label><textarea id="feed-post-content" maxLength={2000} placeholder="Bạn đang nghĩ gì?" value={content} onChange={(event) => setContent(event.target.value)}/><div className="composer-footer"><span>{content.length}/2000</span><button type="submit" disabled={!content.trim() || publish.isPending}>{publish.isPending ? 'Đang đăng…' : <><FiSend/> Đăng bài</>}</button></div>{publish.isError && <p className="timeline-error" role="alert">{publish.error.message}</p>}</div></form>
+    <form className="post-composer" onSubmit={submitPost}><img className="post-avatar" src={SELF_AVATAR} alt=""/><div className="composer-main"><label htmlFor="feed-post-content">Chia sẻ một điều với bạn bè</label><textarea id="feed-post-content" maxLength={2000} placeholder="Bạn đang nghĩ gì?" value={content} onChange={(event) => setContent(event.target.value)}/>{images.length > 0 && <div className="composer-image-previews">{images.map((image, index) => <div key={`${image.name}-${index}`}><ImageFilePreview file={image}/><button type="button" aria-label="Bỏ ảnh" onClick={() => setImages((current) => current.filter((_, fileIndex) => fileIndex !== index))}><FiX/></button></div>)}</div>}<div className="composer-footer"><span>{content.length}/2000 · {images.length}/5 ảnh</span><div className="composer-buttons"><label className="composer-image-button"><FiImage/> Thêm ảnh<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={(event) => { const selected = Array.from(event.target.files ?? []); const next = [...images, ...selected]; if (next.length > 5) setImageError('Mỗi bài viết tối đa 5 ảnh.'); else if (next.some((file) => file.size > 5 * 1024 * 1024)) setImageError('Mỗi ảnh tối đa 5 MB.'); else { setImages(next); setImageError('') } event.currentTarget.value = '' }}/></label><button type="submit" disabled={(!content.trim() && !images.length) || publish.isPending}>{publish.isPending ? 'Đang đăng…' : <><FiSend/> Đăng bài</>}</button></div></div>{(imageError || publish.isError) && <p className="timeline-error" role="alert">{imageError || publish.error?.message}</p>}</div></form>
     <div className="timeline-toolbar"><div><span className="section-label">DÒNG THỜI GIAN</span><h2>Bài viết mới nhất</h2></div><span>{posts.length} bài đã tải</span></div>
     {feed.isPending && <div className="timeline-state"><span className="loading-ring"/><p>Đang tải bản tin…</p></div>}
     {feed.isError && <div className="timeline-message"><b>Không tải được bản tin</b><p>{feed.error.message}</p><button onClick={() => void feed.refetch()}>Thử lại</button></div>}
@@ -297,11 +318,11 @@ function FeedPage() {
     <div className="timeline-list">{posts.map((post) => {
       const author = post.authorId === session.userId ? { fullName: session.name, userName: session.userName } : friendsById.get(post.authorId)
       return <article className="timeline-post" key={post.id}>
-        <div className="timeline-post-head"><div className="timeline-author-avatar">{(author?.fullName || author?.userName || 'M').trim().slice(0, 1).toLocaleUpperCase('vi')}</div><div className="timeline-author"><b>{author?.fullName || author?.userName || 'Thành viên'}</b><span>@{author?.userName || 'ban-be'} · {formatRelativeDate(post.createdDate)}</span></div>{post.authorId === session.userId && <button className="timeline-delete" type="button" aria-label="Xóa bài viết" title="Xóa bài viết" disabled={remove.isPending} onClick={() => remove.mutate(post.id)}><FiTrash2/></button>}</div>
+        <div className="timeline-post-head"><div className="timeline-author-avatar">{(author?.fullName || author?.userName || 'M').trim().slice(0, 1).toLocaleUpperCase('vi')}</div><div className="timeline-author"><b>{author?.fullName || author?.userName || 'Thành viên'}</b><span>@{author?.userName || 'ban-be'} · {formatRelativeDate(post.createdDate)}</span></div>{post.authorId === session.userId && <PostManagement post={post} session={session}/>}</div>
         <p className="timeline-post-content">{post.content}</p>
+        {post.imageIds?.length > 0 && <div className={`timeline-post-images count-${Math.min(post.imageIds.length, 5)}`}>{post.imageIds.map((imageId) => <PostImage key={imageId} postId={post.id} imageId={imageId} token={session.token}/>)}</div>}
         <div className="timeline-stats"><span>{post.likeCount} lượt thích</span><span>{post.commentCount} bình luận</span></div>
         <div className="timeline-actions"><button type="button" className={likedIds.includes(post.id) ? 'is-liked' : ''} aria-pressed={likedIds.includes(post.id)} disabled={toggleLike.isPending} onClick={() => toggleLike.mutate({ postId: post.id, liked: likedIds.includes(post.id) })}><FiHeart/>{likedIds.includes(post.id) ? 'Đã thích' : 'Thích'}</button><FeedComments post={post} session={session} friends={friends.data ?? []}/></div>
-        {remove.isError && remove.variables === post.id && <p className="timeline-error" role="alert">{remove.error.message}</p>}
       </article>
     })}</div>
     {feed.hasNextPage && <button className="timeline-load-more" disabled={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}>{feed.isFetchingNextPage ? 'Đang tải…' : 'Xem bài viết cũ hơn'}</button>}
@@ -322,6 +343,55 @@ function FeedComments({ post, session, friends }: { post: FeedPost; session: Aut
     {comments.data?.map((comment) => { const author = comment.authorId === session.userId ? session.name : friends.find((friend) => friend.userId === comment.authorId)?.fullName || 'Thành viên'; return <div className="timeline-comment" key={comment.id}><div className="timeline-comment-avatar">{author.slice(0, 1).toLocaleUpperCase('vi')}</div><div><b>{author}</b><p>{comment.content}</p><small>{formatRelativeDate(comment.createdDate)}</small></div></div> })}
     <form className="timeline-comment-form" onSubmit={(event) => { event.preventDefault(); const text = content.trim(); if (text) addComment.mutate(text) }}><input aria-label="Viết bình luận" maxLength={1000} placeholder="Viết bình luận…" value={content} onChange={(event) => setContent(event.target.value)}/><button type="submit" disabled={!content.trim() || addComment.isPending} aria-label="Gửi bình luận"><FiSend/></button></form>{addComment.isError && <p className="timeline-error" role="alert">{addComment.error.message}</p>}
   </div>}</div>
+}
+
+function ImageFilePreview({ file }: { file: File }) {
+  const [source, setSource] = useState('')
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file)
+    setSource(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [file])
+  return source ? <img src={source} alt={file.name}/> : null
+}
+
+function PostImage({ postId, imageId, token }: { postId: string; imageId: string; token: string }) {
+  const [source, setSource] = useState('')
+  useEffect(() => {
+    const abort = new AbortController()
+    let objectUrl = ''
+    void fetch(`${API}/social/posts/${encodeURIComponent(postId)}/images/${encodeURIComponent(imageId)}`, { headers: { Authorization: `Bearer ${token}` }, signal: abort.signal })
+      .then((response) => { if (!response.ok) throw new Error('Unable to load image'); return response.blob() })
+      .then((blob) => { objectUrl = URL.createObjectURL(blob); setSource(objectUrl) })
+      .catch(() => undefined)
+    return () => { abort.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [imageId, postId, token])
+  return source ? <img src={source} alt="Ảnh trong bài viết" loading="lazy"/> : <span className="post-image-loading" aria-label="Đang tải ảnh"/>
+}
+
+function PostManagement({ post, session }: { post: FeedPost; session: AuthSession }) {
+  const client = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const [content, setContent] = useState(post.content)
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: [...FEED_KEY, session.userId] })
+    void client.invalidateQueries({ queryKey: ['social', 'user-posts'] })
+  }
+  const update = useMutation({
+    mutationFn: () => socialRequest<FeedPost>(`/social/posts/${encodeURIComponent(post.id)}`, session.token, { method: 'PUT', body: JSON.stringify({ content }) }),
+    onSuccess: () => { setEditing(false); refresh() },
+  })
+  const remove = useMutation({
+    mutationFn: () => socialRequest<void>(`/social/posts/${encodeURIComponent(post.id)}`, session.token, { method: 'DELETE' }),
+    onSuccess: refresh,
+  })
+  if (editing) return <form className="post-edit-inline" onSubmit={(event) => { event.preventDefault(); update.mutate() }}><textarea aria-label="Sửa nội dung bài viết" maxLength={2000} value={content} onChange={(event) => setContent(event.target.value)}/><div><button type="submit" disabled={update.isPending}><FiCheck/> Lưu</button><button type="button" onClick={() => { setContent(post.content); setEditing(false) }}><FiX/> Hủy</button></div>{update.isError && <p className="timeline-error" role="alert">{update.error.message}</p>}</form>
+  return <div className="post-management"><button className="timeline-delete" type="button" title="Sửa bài viết" aria-label="Sửa bài viết" onClick={() => { setContent(post.content); setEditing(true) }}><FiEdit2/></button><button className="timeline-delete" type="button" title="Xóa bài viết" aria-label="Xóa bài viết" disabled={remove.isPending} onClick={() => window.confirm('Xóa bài viết này?') && remove.mutate()}><FiTrash2/></button>{remove.isError && <p className="timeline-error" role="alert">{remove.error.message}</p>}</div>
+}
+
+function OwnSocialPosts({ session, userId }: { session: AuthSession; userId: string }) {
+  const posts = useQuery({ queryKey: ['social', 'user-posts', userId], queryFn: () => socialRequest<FeedPost[]>(`/social/users/${encodeURIComponent(userId)}/posts`, session.token) })
+  return <section className="profile-posts"><div className="profile-posts-heading"><span className="section-label">BÀI VIẾT CỦA TÔI</span><span>{posts.data?.length ?? 0}</span></div>{posts.isPending && <p className="friends-empty">Đang tải bài viết…</p>}{posts.isError && <p className="timeline-error" role="alert">{posts.error.message}</p>}{posts.data?.length === 0 && <p className="friends-empty">Bạn chưa đăng bài nào.</p>}<div className="timeline-list">{posts.data?.map((post) => <article className="timeline-post" key={post.id}><div className="timeline-post-head"><div className="timeline-author-avatar">{session.name.slice(0, 1).toLocaleUpperCase('vi')}</div><div className="timeline-author"><b>{session.name}</b><span>@{session.userName} · {formatRelativeDate(post.createdDate)}</span></div><PostManagement post={post} session={session}/></div>{post.content && <p className="timeline-post-content">{post.content}</p>}{post.imageIds?.length > 0 && <div className={`timeline-post-images count-${Math.min(post.imageIds.length, 5)}`}>{post.imageIds.map((imageId) => <PostImage key={imageId} postId={post.id} imageId={imageId} token={session.token}/>)}</div>}<div className="timeline-stats"><span>{post.likeCount} lượt thích</span><span>{post.commentCount} bình luận</span></div></article>)}</div></section>
 }
 
 type ChatMessage = { id: string; senderId: string; recipientId: string; content: string; createdDate: string }
@@ -533,6 +603,7 @@ function ProfilePage() {
       {isSelf && <Button variant="outline" className="profile-follow" onClick={() => { setError(''); setEditing(x => !x) }}><FiEdit2/>{editing ? 'Đóng' : 'Chỉnh sửa hồ sơ'}</Button>}
     </div>
     <div className="profile-stats"><span><b>{profile.interests?.length || 0}</b> sở thích</span><span><b>{profile.skills?.length || 0}</b> kỹ năng</span></div>
+    {isSelf && <OwnSocialPosts session={session} userId={user.id}/>}
     {isSelf && <MyProducts session={session} apiBaseUrl={API}/>}
     {editing && isSelf && <form className="profile-edit-card" onSubmit={e => { e.preventDefault(); setError(''); save.mutate(new FormData(e.currentTarget)) }}>
       <div className="profile-edit-heading"><div><span className="section-label">CÁ NHÂN HÓA</span><h2>Chỉnh sửa hồ sơ</h2></div><button type="button" className="profile-close" onClick={() => setEditing(false)} aria-label="Đóng"><FiX/></button></div>

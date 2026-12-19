@@ -12,6 +12,7 @@ namespace TheAbstraction.Infrastructure.Data
         public DbSet<Category> Categories => Set<Category>();
         public DbSet<ProductVariant> ProductVariants => Set<ProductVariant>();
         public DbSet<SocialPost> SocialPosts => Set<SocialPost>();
+        public DbSet<SocialPostImage> SocialPostImages => Set<SocialPostImage>();
         public DbSet<SocialComment> SocialComments => Set<SocialComment>();
         public DbSet<SocialPostLike> SocialPostLikes => Set<SocialPostLike>();
         public DbSet<SocialFriendship> SocialFriendships => Set<SocialFriendship>();
@@ -31,6 +32,8 @@ namespace TheAbstraction.Infrastructure.Data
             modelBuilder.Entity<ProductVariant>().Property(variant => variant.DynamicAttributes).IsRequired();
             modelBuilder.Entity<SocialPost>().HasMany(post => post.Comments).WithOne(comment => comment.Post).HasForeignKey(comment => comment.PostId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<SocialPost>().HasMany(post => post.Likes).WithOne(like => like.Post).HasForeignKey(like => like.PostId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<SocialPost>().HasMany(post => post.Images).WithOne(image => image.Post).HasForeignKey(image => image.PostId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<SocialPostImage>().HasIndex(image => new { image.PostId, image.SortOrder });
             modelBuilder.Entity<SocialPost>().HasOne<ApplicationUser>().WithMany().HasForeignKey(post => post.AuthorId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<SocialComment>().HasOne<ApplicationUser>().WithMany().HasForeignKey(comment => comment.AuthorId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<SocialPostLike>().HasOne<ApplicationUser>().WithMany().HasForeignKey(like => like.UserId).OnDelete(DeleteBehavior.Cascade);

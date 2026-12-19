@@ -18,18 +18,43 @@ public class SocialService(ApplicationDbContext context)
             .OrderByDescending(x => x.CreatedDate).ThenByDescending(x => x.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new SocialPostDto(x.Id, x.AuthorId, x.Content, x.CreatedDate,
-                x.Likes.Count, x.Comments.Count)).ToListAsync(ct);
-        return posts;
+                x.Likes.Count, x.Comments.Count, Array.Empty<string>())).ToListAsync(ct);
+        var postIds = posts.Select(post => post.Id).ToArray();
+        var imageRows = await context.SocialPostImages.AsNoTracking().Where(image => postIds.Contains(image.PostId))
+            .OrderBy(image => image.SortOrder).Select(image => new { image.PostId, image.Id }).ToListAsync(ct);
+        return posts.Select(post => post with { ImageIds = imageRows.Where(image => image.PostId == post.Id).Select(image => image.Id).ToArray() }).ToList();
     }
 
-    public async Task<SocialPostDto> CreatePostAsync(string userId, string content, CancellationToken ct)
+    public async Task<SocialPostDto> CreatePostAsync(string userId, string content, IReadOnlyList<PostImageUpload> images, CancellationToken ct)
     {
         await EnsureUserAsync(userId, ct);
-        if (string.IsNullOrWhiteSpace(content)) throw new BadRequestException("Post content is required");
-        var post = new SocialPost { AuthorId = userId, Content = content.Trim() };
+        if (string.IsNullOrWhiteSpace(content) && images.Count == 0) throw new BadRequestException("Post content or at least one image is required");
+        if (content?.Length > 2000) throw new BadRequestException("Post content cannot exceed 2000 characters");
+        if (images.Count > 5) throw new BadRequestException("A post can contain up to 5 images");
+        if (images.Any(image => image.Data.Length == 0 || image.Data.Length > 5 * 1024 * 1024 || !IsValidImage(image)))
+            throw new BadRequestException("Images must be JPEG, PNG, WebP, or GIF and no larger than 5 MB each");
+        var post = new SocialPost { AuthorId = userId, Content = (content ?? string.Empty).Trim() };
+        post.Images = images.Select((image, index) => new SocialPostImage
+        {
+            FileName = Path.GetFileName(image.FileName),
+            ContentType = image.ContentType,
+            Data = image.Data,
+            SortOrder = index
+        }).ToList();
         context.SocialPosts.Add(post);
         await context.SaveChangesAsync(ct);
-        return new(post.Id, post.AuthorId, post.Content, post.CreatedDate, 0, 0);
+        return new(post.Id, post.AuthorId, post.Content, post.CreatedDate, 0, 0, post.Images.Select(image => image.Id).ToArray());
+    }
+
+    public async Task<SocialPostImageContent?> GetPostImageAsync(string userId, string postId, string imageId, CancellationToken ct)
+    {
+        var postAuthorId = await context.SocialPosts.AsNoTracking().Where(post => post.Id == postId).Select(post => post.AuthorId).FirstOrDefaultAsync(ct);
+        if (postAuthorId is null) return null;
+        if (postAuthorId != userId && !await context.SocialFriendships.AsNoTracking().AnyAsync(friendship => friendship.Status == SocialFriendship.Accepted &&
+            ((friendship.RequesterId == userId && friendship.AddresseeId == postAuthorId) || (friendship.RequesterId == postAuthorId && friendship.AddresseeId == userId)), ct))
+            throw new ForbiddenOperationException("You cannot view this post image");
+        return await context.SocialPostImages.AsNoTracking().Where(image => image.Id == imageId && image.PostId == postId)
+            .Select(image => new SocialPostImageContent(image.FileName, image.ContentType, image.Data)).FirstOrDefaultAsync(ct);
     }
 
     public async Task<bool> DeletePostAsync(string userId, string postId, CancellationToken ct)
@@ -40,6 +65,35 @@ public class SocialService(ApplicationDbContext context)
         context.SocialPosts.Remove(post);
         await context.SaveChangesAsync(ct);
         return true;
+    }
+
+    public async Task<SocialPostDto> UpdatePostAsync(string userId, string postId, string content, CancellationToken ct)
+    {
+        var post = await context.SocialPosts.Include(item => item.Images).Include(item => item.Likes).Include(item => item.Comments)
+            .FirstOrDefaultAsync(item => item.Id == postId, ct) ?? throw new NotFoundException("Post not found");
+        if (post.AuthorId != userId) throw new ForbiddenOperationException("Only the post author can edit it");
+        if (content.Length > 2000 || (string.IsNullOrWhiteSpace(content) && post.Images.Count == 0))
+            throw new BadRequestException("Post content is required unless the post contains images, and cannot exceed 2000 characters");
+        post.Content = content.Trim();
+        post.ModifiedDate = DateTime.UtcNow;
+        await context.SaveChangesAsync(ct);
+        return new(post.Id, post.AuthorId, post.Content, post.CreatedDate, post.Likes.Count, post.Comments.Count,
+            post.Images.OrderBy(image => image.SortOrder).Select(image => image.Id).ToArray());
+    }
+
+    public async Task<IReadOnlyList<SocialPostDto>> GetUserPostsAsync(string viewerId, string authorId, CancellationToken ct)
+    {
+        if (viewerId != authorId && !await context.SocialFriendships.AsNoTracking().AnyAsync(friendship => friendship.Status == SocialFriendship.Accepted &&
+            ((friendship.RequesterId == viewerId && friendship.AddresseeId == authorId) || (friendship.RequesterId == authorId && friendship.AddresseeId == viewerId)), ct))
+            throw new ForbiddenOperationException("Only friends can view this user's posts");
+        var posts = await context.SocialPosts.AsNoTracking().Where(post => post.AuthorId == authorId)
+            .OrderByDescending(post => post.CreatedDate).ThenByDescending(post => post.Id).Take(100)
+            .Select(post => new SocialPostDto(post.Id, post.AuthorId, post.Content, post.CreatedDate, post.Likes.Count, post.Comments.Count, Array.Empty<string>()))
+            .ToListAsync(ct);
+        var ids = posts.Select(post => post.Id).ToArray();
+        var imageRows = await context.SocialPostImages.AsNoTracking().Where(image => ids.Contains(image.PostId))
+            .OrderBy(image => image.SortOrder).Select(image => new { image.PostId, image.Id }).ToListAsync(ct);
+        return posts.Select(post => post with { ImageIds = imageRows.Where(image => image.PostId == post.Id).Select(image => image.Id).ToArray() }).ToList();
     }
 
     public async Task<IReadOnlyList<SocialCommentDto>> GetCommentsAsync(string postId, CancellationToken ct)
@@ -185,5 +239,18 @@ public class SocialService(ApplicationDbContext context)
     private async Task EnsureUserAsync(string userId, CancellationToken ct)
     {
         if (!await context.Users.AnyAsync(x => x.Id == userId, ct)) throw new NotFoundException("User not found");
+    }
+
+    private static bool IsValidImage(PostImageUpload image)
+    {
+        var data = image.Data;
+        return image.ContentType switch
+        {
+            "image/jpeg" => data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF,
+            "image/png" => data.Length >= 8 && data.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+            "image/gif" => data.Length >= 6 && (System.Text.Encoding.ASCII.GetString(data, 0, 6) is "GIF87a" or "GIF89a"),
+            "image/webp" => data.Length >= 12 && System.Text.Encoding.ASCII.GetString(data, 0, 4) == "RIFF" && System.Text.Encoding.ASCII.GetString(data, 8, 4) == "WEBP",
+            _ => false
+        };
     }
 }
