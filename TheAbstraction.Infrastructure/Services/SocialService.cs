@@ -122,6 +122,34 @@ public class SocialService(ApplicationDbContext context)
         return rows.Join(users, row => row.UserId, user => user.Id, (row, user) => new FriendDto(user.Id, user.UserName ?? string.Empty, user.FullName, row.Status, row.CreatedDate)).ToList();
     }
 
+    public async Task<IReadOnlyList<SocialMessageDto>> GetMessagesAsync(string userId, string otherUserId, int take, CancellationToken ct)
+    {
+        await EnsureFriendsAsync(userId, otherUserId, ct);
+        var messages = await context.SocialMessages.AsNoTracking()
+            .Where(message => (message.SenderId == userId && message.RecipientId == otherUserId) || (message.SenderId == otherUserId && message.RecipientId == userId))
+            .OrderByDescending(message => message.CreatedDate).Take(take).ToListAsync(ct);
+        return messages.OrderBy(message => message.CreatedDate).Select(ToDto).ToList();
+    }
+
+    public async Task<SocialMessageDto> SendMessageAsync(string userId, string otherUserId, string content, CancellationToken ct)
+    {
+        await EnsureFriendsAsync(userId, otherUserId, ct);
+        if (string.IsNullOrWhiteSpace(content) || content.Trim().Length > 4000) throw new BadRequestException("Message must contain 1 to 4000 characters");
+        var message = new SocialMessage { SenderId = userId, RecipientId = otherUserId, Content = content.Trim() };
+        context.SocialMessages.Add(message);
+        await context.SaveChangesAsync(ct);
+        return ToDto(message);
+    }
+
+    private async Task EnsureFriendsAsync(string userId, string otherUserId, CancellationToken ct)
+    {
+        if (!await context.SocialFriendships.AnyAsync(friendship => friendship.Status == SocialFriendship.Accepted &&
+            ((friendship.RequesterId == userId && friendship.AddresseeId == otherUserId) || (friendship.RequesterId == otherUserId && friendship.AddresseeId == userId)), ct))
+            throw new ForbiddenOperationException("Chat is available between friends only");
+    }
+
+    private static SocialMessageDto ToDto(SocialMessage message) => new(message.Id, message.SenderId, message.RecipientId, message.Content, message.CreatedDate, message.ReadAt);
+
     public async Task<IReadOnlyList<FriendDto>> GetFriendRequestsAsync(string userId, CancellationToken ct)
     {
         var requests = await context.SocialFriendships.AsNoTracking().Where(x => x.AddresseeId == userId && x.Status == SocialFriendship.Pending)
@@ -130,6 +158,28 @@ public class SocialService(ApplicationDbContext context)
         var users = await context.Users.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.UserName, x.FullName }).ToListAsync(ct);
         return requests.Join(users, request => request.RequesterId, user => user.Id,
             (request, user) => new FriendDto(user.Id, user.UserName ?? string.Empty, user.FullName, request.Status, request.CreatedDate)).ToList();
+    }
+
+    public async Task<IReadOnlyList<FriendDto>> SearchUsersAsync(string userId, string query, CancellationToken ct)
+    {
+        var term = query.Trim();
+        if (term.Length < 2) return [];
+        var pattern = $"%{term}%";
+        var users = await context.Users.AsNoTracking()
+            .Where(user => user.Id != userId &&
+                (EF.Functions.Like(user.UserName ?? string.Empty, pattern) || EF.Functions.Like(user.FullName ?? string.Empty, pattern)))
+            .OrderBy(user => user.UserName).Take(25)
+            .Select(user => new { user.Id, user.UserName, user.FullName }).ToListAsync(ct);
+        var ids = users.Select(user => user.Id).ToArray();
+        var links = await context.SocialFriendships.AsNoTracking()
+            .Where(link => (link.RequesterId == userId && ids.Contains(link.AddresseeId)) || (link.AddresseeId == userId && ids.Contains(link.RequesterId)))
+            .ToListAsync(ct);
+        return users.Select(user =>
+        {
+            var link = links.FirstOrDefault(item => item.RequesterId == user.Id || item.AddresseeId == user.Id);
+            var status = link is null ? "None" : link.Status == SocialFriendship.Accepted ? "Accepted" : link.RequesterId == userId ? "Sent" : "Received";
+            return new FriendDto(user.Id, user.UserName ?? string.Empty, user.FullName ?? string.Empty, status, link?.CreatedDate ?? DateTime.MinValue);
+        }).ToList();
     }
 
     private async Task EnsureUserAsync(string userId, CancellationToken ct)

@@ -15,6 +15,7 @@ namespace TheAbstraction.Infrastructure.Data
         public DbSet<SocialComment> SocialComments => Set<SocialComment>();
         public DbSet<SocialPostLike> SocialPostLikes => Set<SocialPostLike>();
         public DbSet<SocialFriendship> SocialFriendships => Set<SocialFriendship>();
+        public DbSet<SocialMessage> SocialMessages => Set<SocialMessage>();
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
 
@@ -40,6 +41,9 @@ namespace TheAbstraction.Infrastructure.Data
             modelBuilder.Entity<SocialPostLike>().HasIndex(like => new { like.PostId, like.UserId }).IsUnique();
             modelBuilder.Entity<SocialFriendship>().HasIndex(friendship => new { friendship.RequesterId, friendship.AddresseeId }).IsUnique();
             modelBuilder.Entity<SocialFriendship>().HasIndex(friendship => new { friendship.AddresseeId, friendship.Status });
+            modelBuilder.Entity<SocialMessage>().HasOne<ApplicationUser>().WithMany().HasForeignKey(message => message.SenderId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<SocialMessage>().HasOne<ApplicationUser>().WithMany().HasForeignKey(message => message.RecipientId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<SocialMessage>().HasIndex(message => new { message.SenderId, message.RecipientId, message.CreatedDate });
             modelBuilder.ApplyConfigurationsFromAssembly(typeof(ApplicationDbContext).Assembly);
         }
     }

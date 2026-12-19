@@ -32,3 +32,11 @@ public class SocialFriendship : BaseEntity
     public const string Pending = "Pending";
     public const string Accepted = "Accepted";
 }
+
+public class SocialMessage : BaseEntity
+{
+    public string SenderId { get; set; } = string.Empty;
+    public string RecipientId { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public DateTime? ReadAt { get; set; }
+}

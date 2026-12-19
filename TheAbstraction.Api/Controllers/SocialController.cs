@@ -58,6 +58,13 @@ public class SocialController(SocialService social) : ControllerBase
     [HttpGet("friends")]
     public async Task<IActionResult> Friends(CancellationToken ct) => Ok(await social.GetFriendsAsync(CurrentUserId, ct));
 
+    [HttpGet("friends/search")]
+    public async Task<IActionResult> SearchFriends([FromQuery] string q, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2) return BadRequest(new { error = "Search query must contain at least 2 characters" });
+        return Ok(await social.SearchUsersAsync(CurrentUserId, q, ct));
+    }
+
     [HttpGet("friends/requests")]
     public async Task<IActionResult> FriendRequests(CancellationToken ct) => Ok(await social.GetFriendRequestsAsync(CurrentUserId, ct));
 
@@ -78,4 +85,15 @@ public class SocialController(SocialService social) : ControllerBase
     [HttpDelete("friends/{userId}")]
     public async Task<IActionResult> RemoveFriendship(string userId, CancellationToken ct) =>
         await social.RemoveFriendshipAsync(CurrentUserId, userId, ct) ? NoContent() : NotFound();
+
+    [HttpGet("chats/{userId}/messages")]
+    public async Task<IActionResult> Messages(string userId, [FromQuery] int take = 50, CancellationToken ct = default)
+    {
+        if (take is < 1 or > 100) return BadRequest(new { error = "take must be between 1 and 100" });
+        return Ok(await social.GetMessagesAsync(CurrentUserId, userId, take, ct));
+    }
+
+    [HttpPost("chats/{userId}/messages")]
+    public async Task<IActionResult> SendMessage(string userId, [FromBody] CreatePostRequest request, CancellationToken ct) =>
+        Ok(await social.SendMessageAsync(CurrentUserId, userId, request.Content, ct));
 }

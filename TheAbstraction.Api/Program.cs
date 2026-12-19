@@ -17,6 +17,7 @@ using TheAbstraction.Infrastructure.Repository.Command.Base;
 using TheAbstraction.Infrastructure.Services;
 using TheAbstraction.Infrastructure.Services.User;
 using TheAbstraction.Domain.Entities;
+using TheAbstraction.Api.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +25,7 @@ var builder = WebApplication.CreateBuilder(args);
 // 1. CONTROLLERS
 // ==========================================
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 
 builder.Services.AddEndpointsApiExplorer();
 
@@ -72,6 +74,16 @@ builder.Services
     {
         options.RequireHttpsMetadata = true;
         options.SaveToken = true;
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(accessToken) && context.HttpContext.Request.Path.StartsWithSegments("/hubs/chat"))
+                    context.Token = accessToken;
+                return Task.CompletedTask;
+            }
+        };
 
         options.TokenValidationParameters =
             new TokenValidationParameters
@@ -225,6 +237,10 @@ using (var scope = app.Services.CreateScope())
         CREATE UNIQUE INDEX IF NOT EXISTS IX_SocialFriendships_RequesterId_AddresseeId ON SocialFriendships (RequesterId, AddresseeId);
         CREATE INDEX IF NOT EXISTS IX_SocialFriendships_AddresseeId_Status ON SocialFriendships (AddresseeId, Status);
         """);
+    await dbContext.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS SocialMessages (Id TEXT NOT NULL CONSTRAINT PK_SocialMessages PRIMARY KEY, CreatedDate TEXT NOT NULL, ModifiedDate TEXT NOT NULL, SenderId TEXT NOT NULL, RecipientId TEXT NOT NULL, Content TEXT NOT NULL, ReadAt TEXT NULL, CONSTRAINT FK_SocialMessages_AspNetUsers_SenderId FOREIGN KEY (SenderId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE, CONSTRAINT FK_SocialMessages_AspNetUsers_RecipientId FOREIGN KEY (RecipientId) REFERENCES AspNetUsers (Id) ON DELETE CASCADE);
+        CREATE INDEX IF NOT EXISTS IX_SocialMessages_SenderId_RecipientId_CreatedDate ON SocialMessages (SenderId, RecipientId, CreatedDate);
+        """);
     try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN CategoryId TEXT NOT NULL DEFAULT '';"); }
     catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1) { }
     try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN OwnerId TEXT NULL;"); }
@@ -311,6 +327,7 @@ app.UseAuthorization();
 // 14. MAP CONTROLLERS
 // ==========================================
 app.MapControllers();
+app.MapHub<ChatHub>("/hubs/chat").RequireAuthorization();
 
 // ==========================================
 // 15. RUN APPLICATION
