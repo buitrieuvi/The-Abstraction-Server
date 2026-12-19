@@ -207,6 +207,9 @@ using (var scope = app.Services.CreateScope())
         """);
     try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN CategoryId TEXT NOT NULL DEFAULT '';"); }
     catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1) { }
+    try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products ADD COLUMN OwnerId TEXT NULL;"); }
+    catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1) { }
+    await dbContext.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_Products_OwnerId ON Products (OwnerId);");
     try { await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE ProductVariants ADD COLUMN SortOrder INTEGER NOT NULL DEFAULT 0;"); }
     catch (Microsoft.Data.Sqlite.SqliteException exception) when (exception.SqliteErrorCode == 1) { }
     var hasLegacyCategory = await dbContext.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM pragma_table_info('Products') WHERE name = 'Category'").SingleAsync();
@@ -243,16 +246,10 @@ using (var scope = app.Services.CreateScope())
             """);
         await dbContext.Database.ExecuteSqlRawAsync("ALTER TABLE Products DROP COLUMN DynamicAttributes;");
     }
-    if (!await dbContext.Products.AnyAsync())
+    if (!await dbContext.Categories.AnyAsync())
     {
         var categories = new[] { "Electronics", "Fashion", "Home", "Sports", "Books", "Beauty", "Toys", "Office", "Food", "Accessories" }.Select(name => new Category { Name = name }).ToArray();
         dbContext.Categories.AddRange(categories);
-        var products = Enumerable.Range(0, 100).Select(i => new Product
-        {
-            Name = $"Product {(i + 1):000}", Description = $"Sample product in {categories[i % categories.Length].Name}.",
-            Category = categories[i % categories.Length], CategoryId = categories[i % categories.Length].Id,
-        }).ToList();
-        dbContext.Products.AddRange(products);
         await dbContext.SaveChangesAsync();
     }
 }

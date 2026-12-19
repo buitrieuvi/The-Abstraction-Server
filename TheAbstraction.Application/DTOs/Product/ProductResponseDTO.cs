@@ -1,3 +1,4 @@
+#nullable enable
 namespace TheAbstraction.Application.DTOs.Product;
 
 public class ProductResponseDTO : BaseDTO
@@ -6,6 +7,9 @@ public class ProductResponseDTO : BaseDTO
     public string Description { get; set; } = string.Empty;
     public string CategoryId { get; set; } = string.Empty;
     public string CategoryName { get; set; } = string.Empty;
+    public string? OwnerId { get; set; }
+    public string? OwnerName { get; set; }
+    public string? OwnerUserName { get; set; }
     public List<ProductVariantResponseDTO> Variants { get; set; } = [];
 }
 

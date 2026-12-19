@@ -23,6 +23,8 @@ namespace TheAbstraction.Infrastructure.Data
             modelBuilder.Entity<UserProfile>().Property(profile => profile.UserId).IsRequired();
             modelBuilder.Entity<Category>().HasIndex(category => category.Name).IsUnique();
             modelBuilder.Entity<Product>().HasOne(product => product.Category).WithMany(category => category.Products).HasForeignKey(product => product.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<Product>().HasOne<ApplicationUser>().WithMany().HasForeignKey(product => product.OwnerId).OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<Product>().HasIndex(product => product.OwnerId);
             modelBuilder.Entity<Product>().HasMany(product => product.Variants).WithOne(variant => variant.Product).HasForeignKey(variant => variant.ProductId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<ProductVariant>().HasIndex(variant => variant.Sku).IsUnique();
             modelBuilder.Entity<ProductVariant>().Property(variant => variant.DynamicAttributes).IsRequired();

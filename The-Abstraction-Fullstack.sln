@@ -3,7 +3,7 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.7.11925.98
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "TheAbstractionServer", "TheAbstractionServer", "{23F02C38-3BB9-47FE-AA1F-96B8E5E715A4}"
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "TheAbstractionFullstack", "TheAbstractionFullstack", "{23F02C38-3BB9-47FE-AA1F-96B8E5E715A4}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TheAbstraction.Api", "TheAbstraction.Api\TheAbstraction.Api.csproj", "{5A87C3D5-93E0-4364-A3B3-BFF2B26ECEE0}"
 EndProject
@@ -14,6 +14,8 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TheAbstraction.Infrastructure", "TheAbstraction.Infrastructure\TheAbstraction.Infrastructure.csproj", "{D9430F9C-DA12-489B-A49B-20819C1037B8}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TheAbstraction.UnitTests", "TheAbstraction.UnitTests\TheAbstraction.UnitTests.csproj", "{9E10D414-D7F8-4E57-9CDD-B56C17C0EA7E}"
+EndProject
+Project("{54A90642-561A-4BB1-A94E-469ADEE60C69}") = "TheAbstraction.React", "The-Abstraction-React\the-abstraction-react\TheAbstraction.React.esproj", "{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -41,6 +43,12 @@ Global
 		{9E10D414-D7F8-4E57-9CDD-B56C17C0EA7E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9E10D414-D7F8-4E57-9CDD-B56C17C0EA7E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9E10D414-D7F8-4E57-9CDD-B56C17C0EA7E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206}.Debug|Any CPU.Deploy.0 = Debug|Any CPU
+		{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206}.Release|Any CPU.Build.0 = Release|Any CPU
+		{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206}.Release|Any CPU.Deploy.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -51,6 +59,7 @@ Global
 		{E3E3D16F-B118-4EA1-8F8B-5B8C9A4B6DA9} = {23F02C38-3BB9-47FE-AA1F-96B8E5E715A4}
 		{D9430F9C-DA12-489B-A49B-20819C1037B8} = {23F02C38-3BB9-47FE-AA1F-96B8E5E715A4}
 		{9E10D414-D7F8-4E57-9CDD-B56C17C0EA7E} = {23F02C38-3BB9-47FE-AA1F-96B8E5E715A4}
+		{45F46F3A-CBB7-A7B9-6D81-B11DC3A28206} = {23F02C38-3BB9-47FE-AA1F-96B8E5E715A4}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {CDD22DE5-7A92-4BE2-B23E-D8DC2B039DE9}

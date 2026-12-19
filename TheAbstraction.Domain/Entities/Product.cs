@@ -1,3 +1,4 @@
+#nullable enable
 namespace TheAbstraction.Domain.Entities;
 
 public class Product : BaseEntity
@@ -6,6 +7,7 @@ public class Product : BaseEntity
     public string Description { get; set; } = string.Empty;
     public string CategoryId { get; set; } = string.Empty;
     public Category Category { get; set; } = null!;
+    public string? OwnerId { get; set; }
     public List<ProductVariant> Variants { get; set; } = [];
 }
 

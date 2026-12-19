@@ -1,5 +1,9 @@
 # The Abstraction Server
 
+This repository now contains the full application: the ASP.NET Core API and the React frontend. Open `The-Abstraction-Fullstack.sln` to work with both projects. The frontend is located in `The-Abstraction-React/the-abstraction-react`.
+
+Run the API with `dotnet run --project TheAbstraction.Api/TheAbstraction.Api.csproj`. Run the frontend with `npm install` and `npm run dev` from `The-Abstraction-React/the-abstraction-react`.
+
 Backend API xây dựng bằng ASP.NET Core 8, hiện tập trung vào đăng nhập JWT và quản lý người dùng, vai trò. Giải pháp được tổ chức thành các project API, Application, Domain, Infrastructure và UnitTests.
 
 ## Công nghệ
