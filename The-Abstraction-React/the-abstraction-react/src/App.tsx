@@ -239,7 +239,7 @@ function SocialShell() {
 
     <main className="social-main">
       <header className="social-topbar">
-        <form className="social-search" onSubmit={submitSearch}><FiSearch/><input aria-label="Tìm sản phẩm" placeholder="Tìm món đồ, thương hiệu, danh mục..." value={searchText} onChange={(event) => setSearchText(event.target.value)}/><kbd>↵</kbd></form>
+        <form className="social-search" onSubmit={submitSearch}><FiSearch/><input aria-label="Tìm bạn bè" placeholder="Tìm người truyền cảm hứng..." value={searchText} onChange={(event) => setSearchText(event.target.value)}/><kbd>↵</kbd></form>
         <div className="topbar-actions"><Link to="/products/new" className="topbar-create"><FiPlus/><span>Đăng bán</span></Link><button className="topbar-logout" type="button" onClick={session.signOut} aria-label="Đăng xuất" title="Đăng xuất"><FiLogOut/></button><Link to={`/profile/${session.userName}`} className="topbar-avatar" aria-label={`Hồ sơ của ${session.name}`}><img src={SELF_AVATAR} alt=""/></Link></div>
       </header>
       <div className="social-content"><Routes>
@@ -308,8 +308,14 @@ function FeedPage() {
     if (text || images.length) publish.mutate({ text, files: images })
   }
 
-  return <section className="timeline-page">
+  return <section className="timeline-page mx-auto w-full">
     <div className="timeline-heading"><div><p className="section-label">KẾT NỐI CÙNG BẠN BÈ</p><h1 className="page-title">Bản tin <em>hôm nay.</em></h1><p className="route-subtitle">Chia sẻ điều đang nghĩ và cập nhật từ những người bạn kết nối.</p></div><span className="timeline-live"><i/> ĐANG HOẠT ĐỘNG</span></div>
+    <aside className="feed-discovery-rail">
+      <section className="feed-note-card"><span className="feed-note-mark">✳</span><span className="section-label">GÓC CỦA BẠN</span><h2>Những ý tưởng đẹp bắt đầu từ một lần chia sẻ.</h2><Link to={`/profile/${session.userName}`}>Ghé hồ sơ của bạn <FiArrowUpRight/></Link></section>
+      <section className="feed-friends-card"><div className="feed-rail-heading"><span>BẠN BÈ</span><Link to="/friends">Tất cả</Link></div>{friends.data?.slice(0, 4).map((friend) => <Link className="feed-friend-row" to={`/profile/${friend.userName}`} key={friend.userId}><span className="feed-friend-avatar">{(friend.fullName || friend.userName).slice(0, 1).toLocaleUpperCase('vi')}</span><span><b>{friend.fullName || friend.userName}</b><small>@{friend.userName}</small></span><FiArrowUpRight/></Link>)}{!friends.data?.length && <p className="feed-friends-empty">Kết nối với bạn bè để cùng chia sẻ cảm hứng.</p>}</section>
+      <Link className="feed-create-link" to="/products/new"><FiPlus/> Chia sẻ điều bạn đang làm</Link>
+      <p className="feed-rail-footer">Một không gian nhỏ cho những ý tưởng lớn.</p>
+    </aside>
     <form className="post-composer" onSubmit={submitPost}><img className="post-avatar" src={SELF_AVATAR} alt=""/><div className="composer-main"><label htmlFor="feed-post-content">Chia sẻ một điều với bạn bè</label><textarea id="feed-post-content" maxLength={2000} placeholder="Bạn đang nghĩ gì?" value={content} onChange={(event) => setContent(event.target.value)}/>{images.length > 0 && <div className="composer-image-previews">{images.map((image, index) => <div key={`${image.name}-${index}`}><ImageFilePreview file={image}/><button type="button" aria-label="Bỏ ảnh" onClick={() => setImages((current) => current.filter((_, fileIndex) => fileIndex !== index))}><FiX/></button></div>)}</div>}<div className="composer-footer"><span>{content.length}/2000 · {images.length}/5 ảnh</span><div className="composer-buttons"><label className="composer-image-button"><FiImage/> Thêm ảnh<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple onChange={(event) => { const selected = Array.from(event.target.files ?? []); const next = [...images, ...selected]; if (next.length > 5) setImageError('Mỗi bài viết tối đa 5 ảnh.'); else if (next.some((file) => file.size > 5 * 1024 * 1024)) setImageError('Mỗi ảnh tối đa 5 MB.'); else { setImages(next); setImageError('') } event.currentTarget.value = '' }}/></label><button type="submit" disabled={(!content.trim() && !images.length) || publish.isPending}>{publish.isPending ? 'Đang đăng…' : <><FiSend/> Đăng bài</>}</button></div></div>{(imageError || publish.isError) && <p className="timeline-error" role="alert">{imageError || publish.error?.message}</p>}</div></form>
     <div className="timeline-toolbar"><div><span className="section-label">DÒNG THỜI GIAN</span><h2>Bài viết mới nhất</h2></div><span>{posts.length} bài đã tải</span></div>
     {feed.isPending && <div className="timeline-state"><span className="loading-ring"/><p>Đang tải bản tin…</p></div>}
@@ -389,9 +395,9 @@ function PostManagement({ post, session }: { post: FeedPost; session: AuthSessio
   return <div className="post-management"><button className="timeline-delete" type="button" title="Sửa bài viết" aria-label="Sửa bài viết" onClick={() => { setContent(post.content); setEditing(true) }}><FiEdit2/></button><button className="timeline-delete" type="button" title="Xóa bài viết" aria-label="Xóa bài viết" disabled={remove.isPending} onClick={() => window.confirm('Xóa bài viết này?') && remove.mutate()}><FiTrash2/></button>{remove.isError && <p className="timeline-error" role="alert">{remove.error.message}</p>}</div>
 }
 
-function OwnSocialPosts({ session, userId }: { session: AuthSession; userId: string }) {
+function OwnSocialPosts({ session, userId, editable }: { session: AuthSession; userId: string; editable: boolean }) {
   const posts = useQuery({ queryKey: ['social', 'user-posts', userId], queryFn: () => socialRequest<FeedPost[]>(`/social/users/${encodeURIComponent(userId)}/posts`, session.token) })
-  return <section className="profile-posts"><div className="profile-posts-heading"><span className="section-label">BÀI VIẾT CỦA TÔI</span><span>{posts.data?.length ?? 0}</span></div>{posts.isPending && <p className="friends-empty">Đang tải bài viết…</p>}{posts.isError && <p className="timeline-error" role="alert">{posts.error.message}</p>}{posts.data?.length === 0 && <p className="friends-empty">Bạn chưa đăng bài nào.</p>}<div className="timeline-list">{posts.data?.map((post) => <article className="timeline-post" key={post.id}><div className="timeline-post-head"><div className="timeline-author-avatar">{session.name.slice(0, 1).toLocaleUpperCase('vi')}</div><div className="timeline-author"><b>{session.name}</b><span>@{session.userName} · {formatRelativeDate(post.createdDate)}</span></div><PostManagement post={post} session={session}/></div>{post.content && <p className="timeline-post-content">{post.content}</p>}{post.imageIds?.length > 0 && <div className={`timeline-post-images count-${Math.min(post.imageIds.length, 5)}`}>{post.imageIds.map((imageId) => <PostImage key={imageId} postId={post.id} imageId={imageId} token={session.token}/>)}</div>}<div className="timeline-stats"><span>{post.likeCount} lượt thích</span><span>{post.commentCount} bình luận</span></div></article>)}</div></section>
+  return <section className="profile-posts"><div className="profile-posts-heading"><span className="section-label">BÀI VIẾT</span><span>{posts.data?.length ?? 0}</span></div>{posts.isPending && <p className="friends-empty">Đang tải bài viết…</p>}{posts.isError && <p className="timeline-error" role="alert">{posts.error.message}</p>}{posts.data?.length === 0 && <p className="friends-empty">Chưa có bài viết nào.</p>}<div className="timeline-list">{posts.data?.map((post) => <article className="timeline-post" key={post.id}><div className="timeline-post-head"><div className="timeline-author-avatar">{session.name.slice(0, 1).toLocaleUpperCase('vi')}</div><div className="timeline-author"><b>{session.name}</b><span>@{session.userName} · {formatRelativeDate(post.createdDate)}</span></div>{editable && <PostManagement post={post} session={session}/>}</div>{post.content && <p className="timeline-post-content">{post.content}</p>}{post.imageIds?.length > 0 && <div className={`timeline-post-images count-${Math.min(post.imageIds.length, 5)}`}>{post.imageIds.map((imageId) => <PostImage key={imageId} postId={post.id} imageId={imageId} token={session.token}/>)}</div>}<div className="timeline-stats"><span>{post.likeCount} lượt thích</span><span>{post.commentCount} bình luận</span></div></article>)}</div></section>
 }
 
 type ChatMessage = { id: string; senderId: string; recipientId: string; content: string; createdDate: string }
@@ -563,6 +569,7 @@ function ProfilePage() {
   const isSelf = handle.toLowerCase() === session.userName.toLowerCase()
   const client = useQueryClient()
   const [editing, setEditing] = useState(false)
+  const [activeTab, setActiveTab] = useState<'posts' | 'products' | 'about'>('about')
   const [error, setError] = useState('')
   const query = useQuery({
     queryKey: ['user-profile', handle],
@@ -600,12 +607,17 @@ function ProfilePage() {
     <div className="profile-cover" style={profile.coverImageUrl ? { backgroundImage: `linear-gradient(90deg,#15151288,#15151220),url("${profile.coverImageUrl}")` } : undefined}>{!profile.coverImageUrl && <div className="profile-cover-grid"/>}<span className="profile-cover-badge">CREATIVE PROFILE</span></div>
     <div className="profile-header"><img className="profile-avatar" src={profile.avatarUrl || SELF_AVATAR} alt="" onError={e => { e.currentTarget.src = SELF_AVATAR }}/>
       <div className="profile-intro"><span className="section-label">HỒ SƠ SÁNG TẠO</span><h1>{user.fullName || user.userName}</h1><p>@{user.userName}{profile.pronouns ? ' · ' + profile.pronouns : ''}{profile.location && <> · <FiMapPin/> {profile.location}</>}</p><span>{profile.headline || profile.bio || 'Chia sẻ điều bạn đang sáng tạo.'}</span></div>
-      {isSelf && <Button variant="outline" className="profile-follow" onClick={() => { setError(''); setEditing(x => !x) }}><FiEdit2/>{editing ? 'Đóng' : 'Chỉnh sửa hồ sơ'}</Button>}
+      {isSelf && <Button variant="outline" className="profile-follow" onClick={() => { setError(''); setActiveTab('about'); setEditing(x => !x) }}><FiEdit2/>{editing ? 'Đóng' : 'Chỉnh sửa hồ sơ'}</Button>}
     </div>
     <div className="profile-stats"><span><b>{profile.interests?.length || 0}</b> sở thích</span><span><b>{profile.skills?.length || 0}</b> kỹ năng</span></div>
-    {isSelf && <OwnSocialPosts session={session} userId={user.id}/>}
-    {isSelf && <MyProducts session={session} apiBaseUrl={API}/>}
-    {editing && isSelf && <form className="profile-edit-card" onSubmit={e => { e.preventDefault(); setError(''); save.mutate(new FormData(e.currentTarget)) }}>
+    <div className="profile-tabs" role="tablist" aria-label="Nội dung hồ sơ">
+      <button type="button" role="tab" aria-selected={activeTab === 'about'} className={activeTab === 'about' ? 'active' : ''} onClick={() => setActiveTab('about')}>Giới thiệu</button>
+      <button type="button" role="tab" aria-selected={activeTab === 'posts'} className={activeTab === 'posts' ? 'active' : ''} onClick={() => { setEditing(false); setActiveTab('posts') }}>Bài viết</button>
+      {isSelf && <button type="button" role="tab" aria-selected={activeTab === 'products'} className={activeTab === 'products' ? 'active' : ''} onClick={() => { setEditing(false); setActiveTab('products') }}>Sản phẩm</button>}
+    </div>
+    {activeTab === 'posts' && <OwnSocialPosts session={session} userId={user.id} editable={isSelf}/>}
+    {activeTab === 'products' && isSelf && <MyProducts session={session} apiBaseUrl={API}/>}
+    {editing && isSelf && activeTab === 'about' && <form className="profile-edit-card" onSubmit={e => { e.preventDefault(); setError(''); save.mutate(new FormData(e.currentTarget)) }}>
       <div className="profile-edit-heading"><div><span className="section-label">CÁ NHÂN HÓA</span><h2>Chỉnh sửa hồ sơ</h2></div><button type="button" className="profile-close" onClick={() => setEditing(false)} aria-label="Đóng"><FiX/></button></div>
       <div className="profile-edit-grid">
         <label>Tiêu đề<input name="headline" maxLength={100} defaultValue={profile.headline || ''}/></label><label>Thành phố<input name="location" maxLength={100} defaultValue={profile.location || ''}/></label>
@@ -619,7 +631,7 @@ function ProfilePage() {
       </div>
       {error && <p className="profile-save-error" role="alert">{error}</p>}<div className="profile-edit-actions"><span>Ảnh cần dùng liên kết công khai.</span><Button type="submit" disabled={save.isPending}><FiCheck/>{save.isPending ? 'Đang lưu...' : 'Lưu thay đổi'}</Button></div>
     </form>}
-    {(profile.bio || profile.websiteUrl || profile.interests?.length || profile.skills?.length || socials.length > 0) && <div className="profile-details-grid">
+    {activeTab === 'about' && (profile.bio || profile.websiteUrl || profile.interests?.length || profile.skills?.length || socials.length > 0) && <div className="profile-details-grid">
       {profile.bio && <article className="profile-detail-card profile-bio-card"><span className="section-label">GIỚI THIỆU</span><p>{profile.bio}</p></article>}
       {profile.websiteUrl && <a className="profile-detail-card profile-website" href={profile.websiteUrl} target="_blank" rel="noreferrer"><span>WEBSITE</span><b>{profile.websiteUrl}</b><FiExternalLink/></a>}
       {!!profile.interests?.length && <article className="profile-detail-card"><span className="section-label">ĐIỀU QUAN TÂM</span><div className="profile-chips">{profile.interests.map(x => <span key={x}>{x}</span>)}</div></article>}
