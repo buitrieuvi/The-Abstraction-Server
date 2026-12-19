@@ -13,6 +13,7 @@ using TheAbstraction.Application.Common.Interfaces.Auth;
 using TheAbstraction.Domain.Repositories.Command.Base;
 using TheAbstraction.Infrastructure;
 using TheAbstraction.Infrastructure.Data;
+using TheAbstraction.Infrastructure.Identity;
 using TheAbstraction.Infrastructure.Repository.Command.Base;
 using TheAbstraction.Infrastructure.Services;
 using TheAbstraction.Infrastructure.Services.User;
@@ -220,6 +221,31 @@ using (var scope = app.Services.CreateScope())
         var roleResult = await roleManager.CreateAsync(new IdentityRole("user"));
         if (!roleResult.Succeeded)
             throw new InvalidOperationException($"Unable to create the default user role: {string.Join(", ", roleResult.Errors.Select(error => error.Description))}");
+    }
+    var adminRole = await roleManager.FindByNameAsync("admin");
+    if (adminRole is null)
+    {
+        var result = await roleManager.CreateAsync(new IdentityRole("admin"));
+        if (!result.Succeeded) throw new InvalidOperationException($"Unable to create the admin role: {string.Join(", ", result.Errors.Select(error => error.Description))}");
+    }
+    var bootstrapEmail = builder.Configuration["AdminBootstrap:Email"];
+    var bootstrapUserName = builder.Configuration["AdminBootstrap:UserName"];
+    var bootstrapPassword = builder.Configuration["AdminBootstrap:Password"];
+    if (!string.IsNullOrWhiteSpace(bootstrapEmail) && !string.IsNullOrWhiteSpace(bootstrapUserName) && !string.IsNullOrWhiteSpace(bootstrapPassword))
+    {
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var adminUser = await userManager.FindByEmailAsync(bootstrapEmail);
+        if (adminUser is null)
+        {
+            adminUser = new ApplicationUser { Email = bootstrapEmail, UserName = bootstrapUserName, FullName = "Administrator", EmailConfirmed = true };
+            var createResult = await userManager.CreateAsync(adminUser, bootstrapPassword);
+            if (!createResult.Succeeded) throw new InvalidOperationException($"Unable to create the bootstrap administrator: {string.Join(", ", createResult.Errors.Select(error => error.Description))}");
+        }
+        if (!await userManager.IsInRoleAsync(adminUser, "admin"))
+        {
+            var addRoleResult = await userManager.AddToRoleAsync(adminUser, "admin");
+            if (!addRoleResult.Succeeded) throw new InvalidOperationException($"Unable to grant the admin role: {string.Join(", ", addRoleResult.Errors.Select(error => error.Description))}");
+        }
     }
 
     await dbContext.Database.ExecuteSqlRawAsync("""

@@ -25,7 +25,9 @@ namespace TheAbstraction.Infrastructure.Services.User
 
         public async Task<bool> AssignUserToRole(string userName, IList<string> roles)
         {
-            var user = await _userManager.Users.FirstOrDefaultAsync(x => x.UserName == userName) ?? throw new NotFoundException("User not found");
+            var user = await _userManager.FindByNameAsync(userName);
+            if (user is null && userName.Contains('@')) user = await _userManager.FindByEmailAsync(userName);
+            if (user is null) throw new NotFoundException("User not found");
             var result = await _userManager.AddToRolesAsync(user, roles);
             return result.Succeeded;
         }
@@ -155,7 +157,9 @@ namespace TheAbstraction.Infrastructure.Services.User
 
         public async Task<string> GetUserIdAsync(string userName)
         {
-            var user = await _userManager.Users.FirstOrDefaultAsync(x => x.UserName == userName) ?? throw new NotFoundException("User not found");
+            var user = await _userManager.FindByNameAsync(userName);
+            if (user is null && userName.Contains('@')) user = await _userManager.FindByEmailAsync(userName);
+            if (user is null) throw new NotFoundException("User not found");
             return await _userManager.GetUserIdAsync(user);
         }
 
@@ -185,7 +189,14 @@ namespace TheAbstraction.Infrastructure.Services.User
 
         public async Task<bool> SigninUserAsync(string userName, string password)
         {
-            var result = await _signInManager.PasswordSignInAsync(userName, password, true, false);
+            var accountName = userName;
+            if (userName.Contains('@'))
+            {
+                var user = await _userManager.FindByEmailAsync(userName);
+                if (user is null) return false;
+                accountName = user.UserName ?? userName;
+            }
+            var result = await _signInManager.PasswordSignInAsync(accountName, password, true, false);
             return result.Succeeded;
         }
 

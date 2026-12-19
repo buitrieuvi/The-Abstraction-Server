@@ -37,6 +37,7 @@ public class UserController(IMediator mediator) : ControllerBase
             return Ok(user);
         }
 
+        if (!IsAdmin) return Forbid();
         return Ok(await mediator.Send(new GetAllUsersDetailsQuery()));
     }
 
@@ -58,6 +59,7 @@ public class UserController(IMediator mediator) : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = "admin,Administrator")]
     public async Task<IActionResult> DeleteUser(string id)
     {
         var result = await mediator.Send(new DeleteUserCommand { UserId = id });

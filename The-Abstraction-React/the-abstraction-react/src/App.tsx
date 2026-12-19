@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FiArrowUpRight, FiCheck, FiEdit2, FiExternalLink, FiHeart, FiHome, FiImage, FiLogOut, FiMapPin, FiMessageCircle, FiPlus, FiSearch, FiSend, FiTrash2, FiUser, FiX } from 'react-icons/fi'
+import { FiArrowUpRight, FiCheck, FiDatabase, FiEdit2, FiExternalLink, FiHeart, FiHome, FiImage, FiLogOut, FiMapPin, FiMessageCircle, FiPlus, FiSearch, FiSend, FiSettings, FiTrash2, FiUser, FiX } from 'react-icons/fi'
 import { FaFacebookF } from 'react-icons/fa'
 import { HubConnectionBuilder, type HubConnection } from '@microsoft/signalr'
 import { FcGoogle } from 'react-icons/fc'
@@ -62,6 +62,14 @@ function readSession(): AuthSession | null {
   } catch { return null }
 }
 
+function tokenHasAdminRole(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
+    const roleClaims = [payload.role, payload.roles, payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role']].flat().filter(Boolean)
+    return roleClaims.some((role) => ['admin', 'administrator'].includes(String(role).toLowerCase()))
+  } catch { return false }
+}
+
 function readLocal<T>(key: string, fallback: T): T {
   try {
     const value = localStorage.getItem(key)
@@ -90,7 +98,7 @@ export default function App() {
   const finishLogin = (next: AuthSession) => {
     localStorage.setItem('abstraction-user', JSON.stringify(next))
     setSession(next)
-    navigate('/', { replace: true })
+    navigate(tokenHasAdminRole(next.token) && location.pathname === '/admin/login' ? '/admin' : '/', { replace: true })
   }
   const signOut = () => {
     localStorage.removeItem('abstraction-user')
@@ -100,14 +108,15 @@ export default function App() {
 
   if (!session) {
     const path = location.pathname
-    const mode = path === '/register' ? 'register' : path === '/forgot-password' ? 'forgot' : 'login'
+    const mode = path === '/admin/login' ? 'admin' : path === '/register' ? 'register' : path === '/forgot-password' ? 'forgot' : 'login'
     return <AuthPage mode={mode} onAuthenticated={finishLogin}/>
   }
+  if (location.pathname === '/admin/login') return <Navigate to={tokenHasAdminRole(session.token) ? '/admin' : '/'} replace/>
   if (location.pathname === '/login' || location.pathname === '/register' || location.pathname === '/forgot-password') return <Navigate to="/" replace/>
   return <AuthContext.Provider value={{ ...session, signOut }}><SocialShell/></AuthContext.Provider>
 }
 
-type AuthMode = 'login' | 'register' | 'forgot'
+type AuthMode = 'login' | 'admin' | 'register' | 'forgot'
 type ApiLoginResult = { userId: string; name: string; token: string }
 
 function AuthPage({ mode, onAuthenticated }: { mode: AuthMode; onAuthenticated: (session: AuthSession) => void }) {
@@ -136,7 +145,11 @@ function AuthPage({ mode, onAuthenticated }: { mode: AuthMode; onAuthenticated: 
         await authRequest<void>('/users', { fullName, userName, email, password, confirmationPassword, roles: ['user'] })
       }
       const result = await authRequest<ApiLoginResult>('/auth/login', { userName, password })
-      onAuthenticated({ ...result, name: result.name || String(data.get('fullName') || userName), userName })
+      if (mode === 'admin' && !tokenHasAdminRole(result.token)) {
+        setError('Tài khoản này chưa được cấp quyền quản trị viên.')
+        return
+      }
+      onAuthenticated({ ...result, name: result.name || String(data.get('fullName') || userName), userName: result.name || userName })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.')
     } finally {
@@ -150,8 +163,8 @@ function AuthPage({ mode, onAuthenticated }: { mode: AuthMode; onAuthenticated: 
     else setError(`Đăng nhập ${provider === 'google' ? 'Google' : 'Facebook'} chưa được cấu hình ở máy chủ.`)
   }
 
-  const title = mode === 'login' ? 'Chào bạn trở lại' : mode === 'register' ? 'Tạo tài khoản mới' : 'Đặt lại mật khẩu'
-  const subtitle = mode === 'login' ? 'Đăng nhập để tiếp tục lưu những điều bạn yêu thích.' : mode === 'register' ? 'Tạo một không gian riêng cho những ý tưởng của bạn.' : 'Nhập email đã đăng ký, chúng tôi sẽ gửi hướng dẫn đặt lại.'
+  const title = mode === 'admin' ? 'Đăng nhập quản trị' : mode === 'login' ? 'Chào bạn trở lại' : mode === 'register' ? 'Tạo tài khoản mới' : 'Đặt lại mật khẩu'
+  const subtitle = mode === 'admin' ? 'Đăng nhập bằng tài khoản được cấp quyền admin để tiếp tục.' : mode === 'login' ? 'Đăng nhập để tiếp tục lưu những điều bạn yêu thích.' : mode === 'register' ? 'Tạo một không gian riêng cho những ý tưởng của bạn.' : 'Nhập email đã đăng ký, chúng tôi sẽ gửi hướng dẫn đặt lại.'
   return <main className="auth-screen">
     <section className="auth-showcase">
       <Link to="/login" className="social-brand auth-brand"><span className="brand-symbol"><i/><i/><i/><i/></span><span>pinspace<span className="brand-dot">.</span></span></Link>
@@ -160,18 +173,19 @@ function AuthPage({ mode, onAuthenticated }: { mode: AuthMode; onAuthenticated: 
     </section>
     <section className="auth-panel-wrap"><div className="auth-panel">
       <div className="auth-mobile-brand"><Link to="/login" className="social-brand"><span className="brand-symbol"><i/><i/><i/><i/></span><span>pinspace<span className="brand-dot">.</span></span></Link></div>
-      <div className="auth-heading"><span className="auth-step">{mode === 'login' ? 'ĐĂNG NHẬP' : mode === 'register' ? 'THAM GIA PINSPACE' : 'KHÔI PHỤC TÀI KHOẢN'}</span><h2>{title}</h2><p>{subtitle}</p></div>
-      {mode !== 'forgot' && <div className="auth-provider-row"><button type="button" onClick={() => signInWithProvider('google')}><FcGoogle/> Tiếp tục với Google</button><button type="button" onClick={() => signInWithProvider('facebook')}><FaFacebookF/> Facebook</button></div>}
-      {mode !== 'forgot' && <div className="auth-divider"><span/>hoặc dùng email<span/></div>}
+      <div className="auth-heading"><span className="auth-step">{mode === 'admin' ? 'KHU VỰC QUẢN TRỊ' : mode === 'login' ? 'ĐĂNG NHẬP' : mode === 'register' ? 'THAM GIA PINSPACE' : 'KHÔI PHỤC TÀI KHOẢN'}</span><h2>{title}</h2><p>{subtitle}</p></div>
+      {mode === 'admin' && <div className="admin-login-mark"><FiSettings/><span>ADMIN CONSOLE</span></div>}
+      {mode === 'login' && <div className="auth-provider-row"><button type="button" onClick={() => signInWithProvider('google')}><FcGoogle/> Tiếp tục với Google</button><button type="button" onClick={() => signInWithProvider('facebook')}><FaFacebookF/> Facebook</button></div>}
+      {mode === 'login' && <div className="auth-divider"><span/>hoặc dùng email<span/></div>}
       <form className="auth-form" onSubmit={submit}>
         {mode === 'register' && <label className="auth-field">Tên hiển thị<input name="fullName" autoComplete="name" placeholder="Nguyễn Minh Anh" minLength={2} maxLength={80} required/></label>}
-        {mode !== 'login' && <label className="auth-field">Email<input name="email" type="email" autoComplete="email" placeholder="ban@email.com" required/></label>}
-        {mode !== 'forgot' && <label className="auth-field">Tên đăng nhập<input name="userName" autoComplete="username" placeholder="ten-dang-nhap" minLength={3} required/></label>}
+        {(mode === 'register' || mode === 'forgot') && <label className="auth-field">Email<input name="email" type="email" autoComplete="email" placeholder="ban@email.com" required/></label>}
+        {mode !== 'forgot' && <label className="auth-field">{mode === 'admin' ? 'Email hoặc tên đăng nhập' : 'Tên đăng nhập'}<input name="userName" autoComplete="username" placeholder={mode === 'admin' ? 'admin@email.com hoặc admin' : 'ten-dang-nhap'} minLength={3} required/></label>}
         {mode !== 'forgot' && <label className="auth-field">Mật khẩu<input name="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="Ít nhất 8 ký tự" minLength={6} required/></label>}
         {mode === 'register' && <label className="auth-field">Nhập lại mật khẩu<input name="confirmationPassword" type="password" autoComplete="new-password" placeholder="Nhập lại mật khẩu" minLength={6} required/></label>}
-        {mode === 'login' && <Link to="/forgot-password" className="auth-forgot-link">Quên mật khẩu?</Link>}
+        {(mode === 'login' || mode === 'admin') && <Link to="/forgot-password" className="auth-forgot-link">Quên mật khẩu?</Link>}
         {error && <p className="auth-feedback auth-error" role="alert">{error}</p>}{success && <p className="auth-feedback auth-success" role="status">{success}</p>}
-        <button className="auth-submit" type="submit" disabled={busy}>{busy ? 'Đang xử lý…' : mode === 'login' ? 'Đăng nhập' : mode === 'register' ? 'Tạo tài khoản' : 'Gửi hướng dẫn'}<FiArrowUpRight/></button>
+        <button className={`auth-submit ${mode === 'admin' ? 'admin-auth-submit' : ''}`} type="submit" disabled={busy}>{busy ? 'Đang xử lý…' : mode === 'admin' || mode === 'login' ? 'Đăng nhập' : mode === 'register' ? 'Tạo tài khoản' : 'Gửi hướng dẫn'}<FiArrowUpRight/></button>
       </form>
       <div className="auth-switch">{mode === 'login' ? <>Chưa có tài khoản? <Link to="/register">Đăng ký miễn phí</Link></> : mode === 'register' ? <>Đã có tài khoản? <Link to="/login">Đăng nhập</Link></> : <>Nhớ lại mật khẩu? <Link to="/login">Quay lại đăng nhập</Link></>}</div>
       <p className="auth-terms">Bằng cách tiếp tục, bạn đồng ý với <a href="#terms">Điều khoản sử dụng</a> và <a href="#privacy">Chính sách riêng tư</a>.</p>
@@ -197,6 +211,8 @@ function SocialShell() {
         <NavLink to="/" end className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiHome/><span>Chợ rao vặt</span></NavLink>
         <NavLink to="/feed" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiMessageCircle/><span>Bản tin bạn bè</span></NavLink>
         <NavLink to="/friends" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiUser/><span>Bạn bè & chat</span></NavLink>
+        <NavLink to="/admin" className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiSettings/><span>Quản trị</span></NavLink>
+        <NavLink to="/admin/database" className={({ isActive }) => `social-nav-link database-nav-link ${isActive ? 'active' : ''}`}><FiDatabase/><span>Database</span></NavLink>
         <NavLink to={`/profile/${session.userName}`} className={({ isActive }) => `social-nav-link ${isActive ? 'active' : ''}`}><FiUser/><span>Hồ sơ của tôi</span></NavLink>
       </nav>
       <div className="marketplace-side-note"><span className="section-label">GÓC CỘNG ĐỒNG</span><strong>Tìm món đồ tiếp theo, hoặc đăng bán món bạn không còn dùng.</strong><p>Sản phẩm được tải trực tiếp từ cửa hàng.</p><Link to="/products/new"><FiPlus/> Đăng tin bán đồ</Link></div>
@@ -214,6 +230,8 @@ function SocialShell() {
         <Route path="/products/:productId" element={<ProductDetails session={session} apiBaseUrl={API}/>}/>
         <Route path="/feed" element={<FeedPage/>}/>
         <Route path="/friends" element={<FriendsChatPage/>}/>
+        <Route path="/admin" element={<AdminPage/>}/>
+        <Route path="/admin/database" element={<AdminDatabasePage/>}/>
         <Route path="/profile/:handle" element={<ProfilePage/>}/>
         <Route path="*" element={<Navigate to="/" replace/>}/>
       </Routes></div>
@@ -375,6 +393,82 @@ function FriendsChatPage() {
           <form className="chat-composer" onSubmit={send}><input aria-label="Tin nhắn" maxLength={4000} value={text} onChange={(event) => setText(event.target.value)} placeholder="Viết tin nhắn…"/><button disabled={!text.trim()} aria-label="Gửi tin nhắn"><FiSend/></button></form></> : <div className="chat-placeholder"><div><FiMessageCircle/><h2>Một cuộc trò chuyện hay<br/><em>bắt đầu từ đây.</em></h2><p>Chọn một người bạn để xem tin nhắn và tiếp tục kết nối.</p></div></div>}
       </section>
     </div>
+  </section>
+}
+
+type AdminUser = { id: string; fullName: string; userName: string; email: string; roles: string[] }
+
+function AdminPage() {
+  const session = useAuth()
+  const client = useQueryClient()
+  const [fullName, setFullName] = useState('')
+  const [userName, setUserName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const users = useQuery({ queryKey: ['admin', 'users'], queryFn: () => socialRequest<AdminUser[]>('/users', session.token) })
+  const refresh = () => client.invalidateQueries({ queryKey: ['admin', 'users'] })
+  const create = useMutation({ mutationFn: () => socialRequest('/users', session.token, { method: 'POST', body: JSON.stringify({ fullName, userName, email, password, confirmationPassword: password }) }), onSuccess: () => { setFullName(''); setUserName(''); setEmail(''); setPassword(''); void refresh() } })
+  const deleteUser = useMutation({ mutationFn: (id: string) => socialRequest<void>(`/users/${encodeURIComponent(id)}`, session.token, { method: 'DELETE' }), onSuccess: () => void refresh() })
+  const changeAdmin = useMutation({ mutationFn: ({ user, grant }: { user: AdminUser; grant: boolean }) => {
+    const roles = grant
+      ? [...new Set([...user.roles, 'admin'])]
+      : user.roles.filter((role) => role.toLowerCase() !== 'admin' && role.toLowerCase() !== 'administrator')
+    if (!grant && roles.length === 0) roles.push('user')
+    return socialRequest<void>(`/users/${encodeURIComponent(user.id)}/roles`, session.token, { method: 'PUT', body: JSON.stringify({ roles }) })
+  }, onSuccess: () => void refresh() })
+  const updateUser = useMutation({ mutationFn: (user: AdminUser) => {
+    const nextName = window.prompt('Tên hiển thị', user.fullName)
+    if (nextName === null) return Promise.resolve()
+    const nextEmail = window.prompt('Email', user.email)
+    if (nextEmail === null) return Promise.resolve()
+    return socialRequest<void>(`/users/${encodeURIComponent(user.id)}`, session.token, { method: 'PUT', body: JSON.stringify({ fullName: nextName.trim(), email: nextEmail.trim(), roles: user.roles }) })
+  }, onSuccess: () => void refresh() })
+
+  return <section className="admin-page">
+    <header className="admin-heading"><div><span className="section-label">ADMIN</span><h1 className="page-title">Quản lý người dùng</h1></div><Link className="admin-database-link" to="/admin/database"><FiSettings/> Database</Link></header>
+    {users.isError ? <div className="admin-denied"><FiSettings/><h2>Không có quyền truy cập</h2><p>{users.error.message}. Đăng nhập bằng tài khoản có role admin để quản lý dữ liệu.</p><Link to="/admin/login">Đăng nhập quản trị viên</Link></div> : <>
+      <section className="admin-card"><div className="admin-card-heading"><h2>Tạo tài khoản</h2></div>
+        <form className="admin-create-form" onSubmit={(event) => { event.preventDefault(); create.mutate() }}><label>Họ tên<input required value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Tên hiển thị"/></label><label>Username<input required minLength={3} value={userName} onChange={(event) => setUserName(event.target.value)} placeholder="username"/></label><label>Email<input required type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="user@email.com"/></label><label>Mật khẩu tạm<input required type="password" minLength={6} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Ít nhất 6 ký tự"/></label><button disabled={create.isPending}><FiPlus/> Tạo tài khoản</button></form>
+        {create.isError && <p className="timeline-error" role="alert">{create.error.message}</p>}{updateUser.isError && <p className="timeline-error" role="alert">{updateUser.error.message}</p>}{deleteUser.isError && <p className="timeline-error" role="alert">{deleteUser.error.message}</p>}
+        <div className="admin-card-heading admin-users-heading"><h2>Danh sách người dùng</h2><span>{users.data?.length ?? 0}</span></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>NGƯỜI DÙNG</th><th>EMAIL</th><th>VAI TRÒ</th><th></th></tr></thead><tbody>{users.data?.map((user) => <tr key={user.id}><td><b>{user.fullName}</b><small>@{user.userName}</small></td><td>{user.email}</td><td><div className="admin-role-list">{user.roles.map((role) => <span key={role}>{role}</span>)}</div></td><td><div className="admin-actions"><button title="Sửa" aria-label={`Sửa ${user.userName}`} onClick={() => updateUser.mutate(user)}><FiEdit2/></button><button title={user.roles.some((role) => ['admin', 'administrator'].includes(role.toLowerCase())) ? 'Gỡ quyền admin' : 'Cấp quyền admin'} onClick={() => changeAdmin.mutate({ user, grant: !user.roles.some((role) => ['admin', 'administrator'].includes(role.toLowerCase())) })}>{user.roles.some((role) => ['admin', 'administrator'].includes(role.toLowerCase())) ? 'Gỡ admin' : 'Cấp admin'}</button><button className="danger" title="Xóa" aria-label={`Xóa ${user.userName}`} disabled={user.id === session.userId} onClick={() => window.confirm(`Xóa tài khoản ${user.userName}?`) && deleteUser.mutate(user.id)}><FiTrash2/></button></div></td></tr>)}</tbody></table>{users.isPending && <p className="friends-empty">Đang tải danh sách…</p>}</div>
+      </section>
+    </>}
+  </section>
+}
+
+type AdminDbTable = { name: string; count: number; editableColumns: string[] }
+type AdminDbRows = { name: string; editableColumns: string[]; rows: Array<Record<string, string | number | null>> }
+
+function AdminDatabasePage() {
+  const session = useAuth()
+  const client = useQueryClient()
+  const [selectedTable, setSelectedTable] = useState('')
+  const [formValues, setFormValues] = useState<Record<string, string>>({})
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const tables = useQuery({ queryKey: ['admin', 'database', 'tables'], queryFn: () => socialRequest<AdminDbTable[]>('/admin/database/tables', session.token) })
+  const contents = useQuery({ queryKey: ['admin', 'database', selectedTable], queryFn: () => socialRequest<AdminDbRows>(`/admin/database/${encodeURIComponent(selectedTable)}`, session.token), enabled: Boolean(selectedTable) })
+  const refresh = async () => {
+    await client.invalidateQueries({ queryKey: ['admin', 'database', selectedTable] })
+    await client.invalidateQueries({ queryKey: ['admin', 'database', 'tables'] })
+  }
+  const save = useMutation({ mutationFn: () => socialRequest<void>(editingId ? `/admin/database/${encodeURIComponent(selectedTable)}/${encodeURIComponent(editingId)}` : `/admin/database/${encodeURIComponent(selectedTable)}`, session.token, { method: editingId ? 'PUT' : 'POST', body: JSON.stringify(formValues) }), onSuccess: () => { setEditingId(null); setFormValues({}); void refresh() } })
+  const remove = useMutation({ mutationFn: (id: string) => socialRequest<void>(`/admin/database/${encodeURIComponent(selectedTable)}/${encodeURIComponent(id)}`, session.token, { method: 'DELETE' }), onSuccess: () => void refresh() })
+  const beginEdit = (row: Record<string, string | number | null>) => {
+    setEditingId(String(row.Id))
+    setFormValues(Object.fromEntries((contents.data?.editableColumns ?? []).map((column) => [column, String(row[column] ?? '')])))
+  }
+  const closeForm = () => { setEditingId(null); setFormValues({}) }
+
+  return <section className="admin-page">
+    <header className="admin-heading"><div><span className="section-label">ADMIN / DATABASE</span><h1 className="page-title">Database</h1><p className="route-subtitle">Xem và quản lý dữ liệu nghiệp vụ.</p></div><Link className="admin-database-link" to="/admin">Quản lý người dùng</Link></header>
+    {tables.isError ? <div className="admin-denied"><h2>Không thể tải database</h2><p>{tables.error.message}</p></div> : <>
+      <section className="admin-card db-browser"><div className="db-toolbar"><label>Bảng dữ liệu<select value={selectedTable} onChange={(event) => { setSelectedTable(event.target.value); closeForm() }}><option value="">Chọn bảng</option>{tables.data?.map((table) => <option key={table.name} value={table.name}>{table.name} · {table.count}</option>)}</select></label>{selectedTable && <button className="db-add-button" onClick={() => { setEditingId(null); setFormValues(Object.fromEntries((contents.data?.editableColumns ?? []).map((column) => [column, '']))) }}><FiPlus/> Thêm bản ghi</button>}</div>
+        {selectedTable && <><p className="db-count">{contents.data?.rows.length ?? 0} bản ghi hiển thị · giới hạn 100 dòng</p>{save.isError && <p className="timeline-error" role="alert">{save.error.message}</p>}{remove.isError && <p className="timeline-error" role="alert">{remove.error.message}</p>}
+          {editingId !== null || Object.keys(formValues).length > 0 ? <form className="db-edit-form" onSubmit={(event) => { event.preventDefault(); save.mutate() }}><h2>{editingId ? 'Sửa bản ghi' : 'Thêm bản ghi'}</h2><div className="db-edit-fields">{contents.data?.editableColumns.map((column) => <label key={column}>{column}<textarea rows={column === 'Content' || column === 'Description' || column === 'DynamicAttributes' ? 3 : 1} required value={formValues[column] ?? ''} onChange={(event) => setFormValues((current) => ({ ...current, [column]: event.target.value }))}/></label>)}</div><div className="db-form-actions"><button type="submit" disabled={save.isPending}>Lưu</button><button type="button" onClick={closeForm}>Hủy</button></div></form> : null}
+          <div className="admin-table-wrap"><table className="admin-table db-table"><thead><tr>{['Id', ...(contents.data?.editableColumns ?? []), 'CreatedDate', ''].map((column, index) => <th key={`${column}-${index}`}>{column}</th>)}</tr></thead><tbody>{contents.data?.rows.map((row) => <tr key={String(row.Id)}><td className="db-id" title={String(row.Id)}>{String(row.Id).slice(0, 8)}…</td>{contents.data?.editableColumns.map((column) => <td key={column} title={String(row[column] ?? '')}>{String(row[column] ?? '—').slice(0, 100)}</td>)}<td>{row.CreatedDate ? new Date(String(row.CreatedDate)).toLocaleDateString() : '—'}</td><td><div className="admin-actions"><button aria-label="Sửa bản ghi" onClick={() => beginEdit(row)}><FiEdit2/></button><button className="danger" aria-label="Xóa bản ghi" onClick={() => window.confirm('Xóa bản ghi này?') && remove.mutate(String(row.Id))}><FiTrash2/></button></div></td></tr>)}</tbody></table>{contents.isPending && <p className="friends-empty">Đang tải dữ liệu…</p>}{contents.data?.rows.length === 0 && <p className="friends-empty">Bảng này chưa có bản ghi.</p>}</div>
+        </>}
+      </section>
+    </>}
   </section>
 }
 
